@@ -1,7 +1,6 @@
 use super::super::events::{EventBus, EventEnvelope, SchedulerEvent};
 use super::*;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 const ZOMBIE_STARTUP_GRACE_PERIOD: Duration = Duration::from_secs(30);
 
@@ -31,11 +30,40 @@ pub(super) async fn gpu_monitor_task(
     poll_interval: Duration,
 ) {
     let mut interval = tokio::time::interval(poll_interval);
+    let mut first_poll = true;
 
     loop {
         interval.tick().await;
-        state.write().await.poll_gpu_availability(&event_bus);
+
+        // Compare against the cached availability the scheduler last decided
+        // from, not against this monitor's previous reading: other code paths
+        // also refresh the slots, so a GPU can go busy and free again between
+        // two polls without this monitor's readings ever changing.
+        let changes = {
+            let mut state_guard = state.write().await;
+            let before = gpu_availability(&state_guard.info());
+            state_guard.refresh_gpu_slots();
+            gpu_availability(&state_guard.info())
+                .into_iter()
+                .filter(|(index, available)| first_poll || before.get(index) != Some(available))
+                .collect::<Vec<_>>()
+        };
+        first_poll = false;
+
+        for (gpu_index, available) in changes {
+            event_bus.publish(SchedulerEvent::GpuAvailabilityChanged {
+                gpu_index,
+                available,
+            });
+        }
     }
+}
+
+fn gpu_availability(info: &gflow::core::info::SchedulerInfo) -> HashMap<u32, bool> {
+    info.gpus
+        .iter()
+        .map(|gpu| (gpu.index, gpu.available))
+        .collect()
 }
 
 /// Zombie monitor task - probes job liveness through the configured executor
@@ -236,7 +264,7 @@ pub(super) async fn begin_time_monitor_task(
         state_guard.release_due_scheduled_jobs()
     };
     if !released.is_empty() {
-        super::event_loop::trigger_scheduling(&state, &event_bus, false).await;
+        super::event_loop::trigger_scheduling(&state, &event_bus).await;
     }
 
     loop {
@@ -270,7 +298,7 @@ pub(super) async fn begin_time_monitor_task(
                             // start immediately (the direct call avoids a fake
                             // "job submitted" event, which would fire
                             // webhooks/notifications for submitted jobs).
-                            super::event_loop::trigger_scheduling(&state, &event_bus, false).await;
+                            super::event_loop::trigger_scheduling(&state, &event_bus).await;
                         }
                     }
                     result = events.recv() => {
@@ -314,26 +342,6 @@ pub(super) async fn begin_time_monitor_task(
                 }
             }
         }
-    }
-}
-
-/// Run a scheduling pass when the next off-hours window opens, even without new jobs.
-pub(super) async fn off_hours_monitor_task(
-    state: SharedState,
-    event_bus: Arc<EventBus>,
-    window: OffHoursWindow,
-    mut now: SystemTime,
-) {
-    while let Some(start) = window.next_start(now) {
-        loop {
-            let remaining = start.duration_since(SystemTime::now()).unwrap_or_default();
-            if remaining.is_zero() {
-                break;
-            }
-            tokio::time::sleep(remaining).await;
-        }
-        super::event_loop::trigger_scheduling(&state, &event_bus, false).await;
-        now = SystemTime::now();
     }
 }
 
@@ -473,6 +481,10 @@ pub(super) async fn reservation_monitor_task(
             );
             state_guard.mark_dirty();
         }
+        drop(state_guard);
+
+        // Trigger scheduling in case reservations changed
+        event_bus.publish(SchedulerEvent::PeriodicHealthCheck);
     }
 
     loop {
@@ -484,22 +496,18 @@ pub(super) async fn reservation_monitor_task(
 
         match next_transition {
             Some(deadline) => {
+                // Convert SystemTime to Instant for tokio
                 let now = std::time::SystemTime::now();
-                let sleep_duration = deadline.duration_since(now).unwrap_or_default();
-                let wait_for_deadline = async {
-                    if !sleep_duration.is_zero() {
-                        tokio::time::sleep(sleep_duration).await;
-                    }
-                };
+                let sleep_duration = deadline
+                    .duration_since(now)
+                    .unwrap_or(Duration::from_secs(0));
 
                 // Wait until the next transition or a reservation change event
                 tokio::select! {
-                    biased;
-                    _ = wait_for_deadline => {
+                    _ = tokio::time::sleep(sleep_duration) => {
                         // Transition time reached, update statuses
                         let mut state_guard = state.write().await;
                         state_guard.scheduler.update_reservation_statuses();
-                        state_guard.mark_dirty();
                         drop(state_guard);
                         event_bus.publish(SchedulerEvent::PeriodicHealthCheck);
                     }
@@ -547,13 +555,15 @@ pub(super) async fn reservation_monitor_task(
     }
 }
 
-/// Find the earliest unprocessed transition, including overdue deadlines.
+/// Calculate the next reservation status transition time
 fn calculate_next_reservation_transition(
     reservations: &[gflow::core::reservation::GpuReservation],
 ) -> Option<std::time::SystemTime> {
+    let now = std::time::SystemTime::now();
+
     reservations
         .iter()
-        .filter_map(gflow::core::reservation::GpuReservation::transition_deadline)
+        .filter_map(|r| r.next_transition_time(now))
         .min()
 }
 
@@ -690,11 +700,10 @@ mod tests {
     }
 
     #[test]
-    fn test_calculate_next_transition_keeps_overdue_end_time() {
+    fn test_calculate_next_transition_ignores_past_times() {
         let now = SystemTime::now();
-        let past_time = now - Duration::from_secs(3600);
-        let duration = Duration::from_secs(1800);
-        let future_time = now + Duration::from_secs(3600);
+        let past_time = now - Duration::from_secs(3600); // 1 hour ago
+        let future_time = now + Duration::from_secs(3600); // 1 hour from now
 
         let reservations = vec![
             GpuReservation {
@@ -702,8 +711,8 @@ mod tests {
                 user: "alice".into(),
                 gpu_spec: GpuSpec::Count(2),
                 start_time: past_time,
-                duration,
-                status: ReservationStatus::Active,
+                duration: Duration::from_secs(1800),
+                status: ReservationStatus::Pending,
                 created_at: now - Duration::from_secs(7200),
                 cancelled_at: None,
             },
@@ -720,7 +729,8 @@ mod tests {
         ];
 
         let result = calculate_next_reservation_transition(&reservations);
-        assert_eq!(result, Some(past_time + duration));
+        // Should ignore past time and return future_time
+        assert_eq!(result, Some(future_time));
     }
 
     #[test]
