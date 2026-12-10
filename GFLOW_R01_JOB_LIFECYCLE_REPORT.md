@@ -33,40 +33,43 @@ allowed a short busy interval to be missed.
 
 ## Fix
 
-The R01 branch reuses two official upstream fixes:
+The R01 branch retains the focused part of official upstream `68c5ad2`:
+refresh GPU observations before a scheduling pass, separate NVML observations
+for testability, and add the failing-between-polls regression. The later
+upstream `4106e49` follow-up was not retained because its context would import
+unrelated post-0.4.19 behavior.
 
-- `092c2cd` derives from upstream `68c5ad2`: refresh GPU observations before a
-  scheduling pass, separate NVML observations for testability, and add the
-  minimal failing-between-polls regression.
-- `a7e71f0` derives from upstream `4106e49`: carry released-GPU information
-  through completion scheduling, wake queued jobs when availability changes,
-  and add lingering-process/unignore regression coverage.
-
-The commits were adapted only for the 0.4.19 baseline's context conflicts.
-No second scheduler, queue, resource manager, or Mojito integration was
-introduced.
+The change was adapted only for the 0.4.19 baseline; unrelated off-hours
+changes were removed. No second scheduler, queue, resource manager, or Mojito
+integration was introduced.
 
 ## Validation
 
-- Upstream-derived unit tests are present for the race and related wake paths.
-- The local environment has no Rust toolchain (`cargo`/`rustc` unavailable),
-  so no local test result is claimed.
-- Fork CI is the required validation path before acceptance; its result must be
-  recorded here before merging or tagging a research release.
+- An upstream-derived unit test is present for the failing-between-polls race.
+- A user-level Rust stable toolchain was installed without `sudo` or system
+  changes. `cargo fmt --all --check` passed.
+- `cargo test --offline --locked --all-features --workspace` could not start
+  because the local cache lacks `anyhow`; the online retry could not resolve
+  `index.crates.io`. No test pass is claimed.
+- Draft PR: https://github.com/iris-bing/gflow/pull/1. The fork reports no
+  Actions checks for this PR, so GitHub CI also cannot currently serve as a
+  substitute test result. The PR remains draft.
 - No real GPU test is required for this scheduler-state fix.
 
 ## Review and rollback
 
 The patch is limited to scheduler GPU observation/event handling and its tests.
-Rollback is `git revert a7e71f0 092c2cd` on the R01 branch, or reset a private
-test checkout to `v0.4.19-research.0`; no force-push is required.
+Rollback is to `v0.4.19-research.0` in a private test checkout, or by reverting
+the R01 source commit after it is identified in the final branch history; no
+force-push is required.
 
 Independent review: pending in this phase; a separate second-pass source review
 is required before R01 is frozen.
 
 ## Acceptance
 
-**PENDING CI AND REVIEW.** R01 is not yet a production-readiness decision and
-does not promote R02–R05. Mojito integration and formal production deployment
-remain out of scope.
-
+**PENDING TEST EXECUTION AND REVIEW.** The source fix and formatting check are
+complete, but the regression suite remains unexecuted because dependencies are
+unavailable and the Fork exposes no PR checks. R01 is not yet accepted and is
+not a production-readiness decision; it does not promote R02–R05. Mojito
+integration and formal production deployment remain out of scope.
