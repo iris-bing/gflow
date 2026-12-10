@@ -136,6 +136,12 @@ review was therefore a clearly identified self-review covering correctness,
 resource safety, compatibility, maintainability, branch consistency, and
 privacy. It must not be represented as an independent external approval.
 
+## Final candidate
+
+Final candidate commit: `e5fbb307573d7abfe96c367688ccc3cdfd29ee5b`  
+PR base: `develop` at `e3a5e2757e5d1f83a54203c1756d4aea2f5397a4`  
+PR state: open, draft, not merged.
+
 ## Final decision
 
 **R01-Q ACCEPTED.** The queue-progression fix is accepted for the verified
@@ -143,5 +149,4 @@ CPU/unit-test operating scope. This decision does not claim daemon restart
 recovery, crash recovery, automatic recovery, production persistence,
 unattended research, GPU production readiness, or Mojito V5.0 readiness.
 
-Final candidate SHA and PR metadata are recorded after the final documentation
-commit and push. Merge remains subject to the user's approval.
+Merge remains subject to the user's approval.
