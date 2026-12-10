@@ -33,7 +33,8 @@ allowed a short busy interval to be missed.
 
 ## Fix
 
-The R01 branch retains the focused part of official upstream `68c5ad2`:
+The R01 branch's final net fix is commit `0028472`, retaining the focused part
+of official upstream `68c5ad2`:
 refresh GPU observations before a scheduling pass, separate NVML observations
 for testability, and add the failing-between-polls regression. The later
 upstream `4106e49` follow-up was not retained because its context would import
@@ -60,8 +61,7 @@ integration was introduced.
 
 The patch is limited to scheduler GPU observation/event handling and its tests.
 Rollback is to `v0.4.19-research.0` in a private test checkout, or by reverting
-the R01 source commit after it is identified in the final branch history; no
-force-push is required.
+`0028472`; no force-push is required.
 
 Independent review: pending in this phase; a separate second-pass source review
 is required before R01 is frozen.
