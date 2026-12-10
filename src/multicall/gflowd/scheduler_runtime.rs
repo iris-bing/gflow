@@ -64,9 +64,6 @@ pub struct SchedulerRuntime {
     journal_error: Option<String>,
     journal_applied: bool,
     ignored_gpu_processes: HashSet<IgnoredGpuProcess>,
-    /// Test-only stand-in for NVML: compute PIDs per GPU UUID.
-    #[cfg(test)]
-    fake_gpu_processes: Option<HashMap<GpuUuid, Vec<u32>>>,
 }
 
 impl SchedulerRuntime {
@@ -178,8 +175,6 @@ impl SchedulerRuntime {
             journal_error: None,
             journal_applied: false,
             ignored_gpu_processes: HashSet::new(),
-            #[cfg(test)]
-            fake_gpu_processes: None,
         };
         runtime.load_state();
         runtime.init_journal();

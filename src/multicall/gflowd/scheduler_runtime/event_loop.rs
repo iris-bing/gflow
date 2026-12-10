@@ -1,7 +1,6 @@
 use super::super::events::{EventBus, EventEnvelope, SchedulerEvent};
 use super::*;
 use std::sync::Arc;
-use std::time::SystemTime;
 use tracing::Instrument;
 
 /// Event-driven scheduling loop
@@ -19,7 +18,7 @@ pub async fn run_event_driven(
     };
 
     // Spawn all event handlers and monitors
-    let mut handles = vec![
+    let handles = vec![
         // Scheduler trigger handler with debouncing
         tokio::spawn(
             scheduler_trigger_handler_with_debounce(
@@ -96,18 +95,6 @@ pub async fn run_event_driven(
         ),
     ];
 
-    if let Some(window) = shared_state.read().await.off_hours {
-        handles.push(tokio::spawn(
-            super::monitors::off_hours_monitor_task(
-                Arc::clone(&shared_state),
-                Arc::clone(&event_bus),
-                window,
-                SystemTime::now(),
-            )
-            .instrument(tracing::info_span!("off_hours_monitor_task")),
-        ));
-    }
-
     for outcome in recovery_outcomes {
         event_bus.publish(SchedulerEvent::JobCompleted {
             job_id: outcome.job_id,
@@ -156,9 +143,7 @@ async fn scheduler_trigger_handler_with_debounce(
                             | SchedulerEvent::JobTimedOut { .. }
                             | SchedulerEvent::GpuAvailabilityChanged { .. }
                             | SchedulerEvent::ManualGpuOverrideChanged { .. }
-                            | SchedulerEvent::MemoryAvailabilityChanged { .. }
-                            | SchedulerEvent::PeriodicHealthCheck
-                            | SchedulerEvent::ReservationCancelled { .. } => {
+                            | SchedulerEvent::MemoryAvailabilityChanged { .. } => {
                                 pending_schedule = true;
                             }
                             _ => {}
@@ -184,33 +169,6 @@ async fn scheduler_trigger_handler_with_debounce(
     }
 }
 
-/// Explain a scheduling pass that started nothing while jobs are still queued.
-fn log_idle_scheduling_pass(scheduler: &gflow::core::scheduler::Scheduler) {
-    let mut queued = 0usize;
-    let mut top: Option<&gflow::core::job::JobRuntime> = None;
-    for rt in scheduler
-        .job_runtimes()
-        .iter()
-        .filter(|rt| rt.state == JobState::Queued)
-    {
-        queued += 1;
-        if top.is_none_or(|best| rt.priority > best.priority) {
-            top = Some(rt);
-        }
-    }
-    let Some(top) = top else {
-        return;
-    };
-    tracing::debug!(
-        queued,
-        available_gpus = ?scheduler.get_available_gpu_slots(),
-        top_job_id = top.id,
-        top_job_priority = top.priority,
-        top_job_reason = ?top.reason,
-        "Scheduling pass started no jobs"
-    );
-}
-
 /// Trigger job scheduling
 pub(super) async fn trigger_scheduling(state: &SharedState, event_bus: &Arc<EventBus>) {
     let scheduling_span = tracing::info_span!("trigger_scheduling");
@@ -218,26 +176,10 @@ pub(super) async fn trigger_scheduling(state: &SharedState, event_bus: &Arc<Even
     #[cfg(feature = "metrics")]
     let started_at = std::time::Instant::now();
 
-    // Step 1: Prepare jobs for execution (write lock - fast, only NVML queries)
+    // Step 1: Prepare jobs for execution (write lock - fast, no I/O)
     let jobs_to_execute = {
         let mut state_guard = state.write().await;
-        // `slot.available` is cached and only changes on a refresh. A job can
-        // start and end between two GPU monitor polls (e.g. it crashes on
-        // startup); the refresh done after starting it left its GPU marked
-        // busy, and the monitor never sees a change. Refresh before deciding so
-        // the pass triggered by the job's completion sees the GPU as free.
-        state_guard.refresh_gpu_slots();
-
-        let off_hours_remaining = state_guard
-            .off_hours
-            .and_then(|window| window.remaining(SystemTime::now()));
-        let jobs = state_guard
-            .scheduler
-            .prepare_jobs_for_execution_with_off_hours(off_hours_remaining);
-
-        if jobs.is_empty() && tracing::enabled!(tracing::Level::DEBUG) {
-            log_idle_scheduling_pass(&state_guard.scheduler);
-        }
+        let jobs = state_guard.scheduler.prepare_jobs_for_execution();
 
         // CRITICAL: Immediately refresh GPU slots after allocation to prevent race condition
         // This ensures that if another scheduling trigger happens before the periodic
@@ -348,169 +290,4 @@ pub(super) async fn trigger_scheduling(state: &SharedState, event_bus: &Arc<Even
 
     #[cfg(feature = "metrics")]
     gflow::metrics::observe_scheduler_latency("trigger_scheduling", started_at.elapsed());
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use gflow::core::reservation::{GpuReservation, GpuSpec, ReservationStatus};
-    use tokio::sync::mpsc;
-
-    struct RecordingExecutor(mpsc::UnboundedSender<u32>);
-
-    impl Executor for RecordingExecutor {
-        fn execute(&self, job: &Job) -> Result<()> {
-            self.0.send(job.id).context("Test executor receiver closed")
-        }
-    }
-
-    async fn assert_reservation_release_schedules_job(expires_after: Option<Duration>) {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let (started_tx, mut started_rx) = mpsc::unbounded_channel();
-        let mut runtime = SchedulerRuntime::with_state_path(
-            Box::new(RecordingExecutor(started_tx)),
-            temp_dir.path().to_path_buf(),
-            None,
-            Default::default(),
-            Default::default(),
-            Default::default(),
-        )
-        .unwrap();
-        runtime.nvml = None;
-        runtime.scheduler.update_gpu_slots(HashMap::from([(
-            "test-gpu".into(),
-            GPUSlot {
-                index: 0,
-                available: true,
-                total_memory_mb: None,
-                reason: None,
-            },
-        )]));
-
-        let now = SystemTime::now();
-        let elapsed = Duration::from_secs(1);
-        let reservation_id = 1;
-        runtime.scheduler.reservations.push(GpuReservation {
-            id: reservation_id,
-            user: "alice".into(),
-            gpu_spec: GpuSpec::Indices(vec![0]),
-            start_time: now - elapsed,
-            duration: elapsed + expires_after.unwrap_or(Duration::from_secs(60)),
-            status: ReservationStatus::Active,
-            created_at: now - elapsed,
-            cancelled_at: None,
-        });
-        let (job_id, _) = runtime
-            .scheduler
-            .submit_job(Job::builder().gpus(1).submitted_by("bob").build());
-        assert!(runtime.scheduler.prepare_jobs_for_execution().is_empty());
-
-        let state = Arc::new(RwLock::new(runtime));
-        let events = Arc::new(EventBus::new(8));
-        let scheduler = tokio::spawn(scheduler_trigger_handler_with_debounce(
-            events.subscribe(),
-            Arc::clone(&state),
-            Arc::clone(&events),
-        ));
-        let timer = if expires_after.is_some() {
-            Some(tokio::spawn(
-                super::super::monitors::reservation_monitor_task(
-                    Arc::clone(&state),
-                    Arc::clone(&events),
-                    events.subscribe(),
-                ),
-            ))
-        } else {
-            state
-                .write()
-                .await
-                .cancel_reservation(reservation_id)
-                .unwrap();
-            events.publish(SchedulerEvent::ReservationCancelled { reservation_id });
-            None
-        };
-
-        let started = tokio::time::timeout(Duration::from_secs(3), started_rx.recv()).await;
-        scheduler.abort();
-        if let Some(timer) = timer {
-            timer.abort();
-        }
-        assert_eq!(
-            started.expect("Reservation release did not wake the scheduler"),
-            Some(job_id)
-        );
-    }
-
-    /// Regression: an exclusive job that starts and fails before the GPU
-    /// monitor polls again must not leave its GPU looking busy to the
-    /// scheduling pass triggered by its completion.
-    #[tokio::test]
-    async fn job_failing_between_gpu_polls_frees_gpu_for_next_pass() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let (started_tx, mut started_rx) = mpsc::unbounded_channel();
-        let mut runtime = SchedulerRuntime::with_state_path(
-            Box::new(RecordingExecutor(started_tx)),
-            temp_dir.path().to_path_buf(),
-            None,
-            Default::default(),
-            Default::default(),
-            Default::default(),
-        )
-        .unwrap();
-        runtime.nvml = None;
-        runtime.fake_gpu_processes = Some(HashMap::from([("test-gpu".into(), Vec::new())]));
-        runtime.scheduler.update_gpu_slots(HashMap::from([(
-            "test-gpu".into(),
-            GPUSlot {
-                index: 0,
-                available: true,
-                total_memory_mb: None,
-                reason: None,
-            },
-        )]));
-
-        let (high, _, _) = runtime
-            .submit_job(
-                Job::builder()
-                    .gpus(1)
-                    .priority(10)
-                    .submitted_by("a")
-                    .build(),
-            )
-            .await
-            .unwrap();
-        let (low, _, _) = runtime
-            .submit_job(Job::builder().gpus(1).priority(3).submitted_by("a").build())
-            .await
-            .unwrap();
-
-        let state = Arc::new(RwLock::new(runtime));
-        let events = Arc::new(EventBus::new(8));
-
-        trigger_scheduling(&state, &events).await;
-        assert_eq!(started_rx.try_recv().ok(), Some(high));
-        assert!(started_rx.try_recv().is_err());
-
-        // Fail the running job the way `POST /jobs/{id}/fail` does, without
-        // the GPU monitor running in between.
-        assert!(state.write().await.explicit_fail_job(high).await);
-
-        trigger_scheduling(&state, &events).await;
-        assert_eq!(started_rx.try_recv().ok(), Some(low));
-        let state = state.read().await;
-        assert_eq!(
-            state.scheduler.get_job_runtime(low).map(|rt| rt.state),
-            Some(JobState::Running)
-        );
-    }
-
-    #[tokio::test]
-    async fn reservation_expiry_wakes_scheduler() {
-        assert_reservation_release_schedules_job(Some(Duration::from_millis(500))).await;
-    }
-
-    #[tokio::test]
-    async fn reservation_cancellation_wakes_scheduler() {
-        assert_reservation_release_schedules_job(None).await;
-    }
 }
