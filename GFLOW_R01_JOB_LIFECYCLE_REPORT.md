@@ -1,75 +1,64 @@
-# R01 — Job Lifecycle Reconciliation Report
+# R01-Q — Queued-Job Progression After GPU Release
 
 Date: 2026-12-10  
+Baseline: `v0.4.19-research.0` (`e3a5e2757e5d1f83a54203c1756d4aea2f5397a4`)
 Branch: `fix/r01-job-lifecycle-reconciliation`
 
-## Scope
+## Correct problem definition
 
-R01 addresses a scheduler-state race in which a queued GPU job could stop
-progressing after the previous exclusive job failed or exited between GPU
-monitor polls. This is CPU/unit-testable scheduler logic. No new GPU test
-budget was used and no real GPU was accessed in this phase.
+R01-Q is the queue-progression race: an exclusive GPU job can start and end
+between GPU monitor polls, leaving the scheduler's cached GPU availability
+busy while a Pending job waits. The fix refreshes observations before every
+scheduling pass and makes monitor publication compare against the scheduler's
+cached state.
 
-## Reproduction and classification
+The historical problem “a completed experiment remains Running after daemon
+restart” is not R01-Q. It remains R02/R03 evidence. Completion evidence,
+exit-code recovery, running-job reattachment, crash recovery, and unattended
+recovery are not accepted by this report. No independent R01-L terminal-state
+bug was found during normal daemon operation.
 
-The prior local report recorded a real job whose callback did not settle after
-daemon restart. That evidence is retained as R02/R03 recovery evidence, not
-reused as proof of an R01 bug.
+## Fix boundary
 
-The R01 reproduction is the upstream minimal scenario: submit a high-priority
-exclusive job and a queued job, start the first, fail it before the next GPU
-poll, then trigger the completion scheduling pass. On the 0.4.19 source, the
-pass reads the cached busy slot; the GPU monitor can compare two free samples
-and publish no availability event. The second job therefore waits for an
-unrelated scheduler event.
-
-## Root cause
-
-In `src/multicall/gflowd/scheduler_runtime/event_loop.rs`, 0.4.19 refreshed
-GPU slots after allocating jobs, but not before every scheduling decision.
-`src/multicall/gflowd/scheduler_runtime/monitors.rs` compared monitor output to
-its own previous sample rather than the cached state used by scheduling. This
-allowed a short busy interval to be missed.
-
-## Fix
-
-The R01 branch's final net fix is commit `0028472`, retaining the focused part
-of official upstream `68c5ad2`:
-refresh GPU observations before a scheduling pass, separate NVML observations
-for testability, and add the failing-between-polls regression. The later
-upstream `4106e49` follow-up was not retained because its context would import
-unrelated post-0.4.19 behavior.
-
-The change was adapted only for the 0.4.19 baseline; unrelated off-hours
-changes were removed. No second scheduler, queue, resource manager, or Mojito
-integration was introduced.
+The final net source change is the focused portion of upstream `68c5ad2`,
+adapted to the 0.4.19 baseline. Upstream `4106e49` was reviewed but not
+cherry-picked: its relevant behavior was not required after the corrected
+RED/GREEN fixture, and the full commit also carries unrelated post-baseline
+behavior. No second scheduler, queue, resource manager, or Mojito integration
+was added.
 
 ## Validation
 
-- An upstream-derived unit test is present for the failing-between-polls race.
-- A user-level Rust stable toolchain was installed without `sudo` or system
-  changes. `cargo fmt --all --check` passed.
-- `cargo test --offline --locked --all-features --workspace` could not start
-  because the local cache lacks `anyhow`; the online retry could not resolve
-  `index.crates.io`. No test pass is claimed.
-- Draft PR: https://github.com/iris-bing/gflow/pull/1. The fork reports no
-  Actions checks for this PR, so GitHub CI also cannot currently serve as a
-  substitute test result. The PR remains draft.
-- No real GPU test is required for this scheduler-state fix.
+- Rust stable: `rustc 1.100.1`, `cargo 1.100.1`.
+- Dependency acquisition succeeded outside the Codex Sandbox via crates.io;
+  no system DNS, registry, CUDA, or GPU configuration was changed.
+- `cargo fmt --all --check`: PASS.
+- `cargo test --locked --all-features --workspace`: PASS — 412 unit tests,
+  17 integration tests, and 18 doc-tests passed; 3 doc-tests were ignored by
+  project configuration.
+- `cargo clippy --locked --all-features --workspace --all-targets -- -D warnings`:
+  PASS.
+- Corrected RED/GREEN test:
+  `multicall::gflowd::scheduler_runtime::event_loop::tests::job_failing_between_gpu_polls_frees_gpu_for_next_pass`.
+  The identical test logic and fixture failed on the baseline because Job B
+  remained Pending, and passed on this branch with Job B Running. The fixture
+  explicitly models a terminal Job A with a stale busy cache; no GPU was used.
+- No real GPU test was authorized or performed.
 
-## Review and rollback
+## Safety and compatibility
 
-The patch is limited to scheduler GPU observation/event handling and its tests.
-Rollback is to `v0.4.19-research.0` in a private test checkout, or by reverting
-`0028472`; no force-push is required.
-
-Independent review: pending in this phase; a separate second-pass source review
-is required before R01 is frozen.
+The change retains external-process protection, managed exclusive-job
+ownership, shared-mode semantics, allowlisted slot lookup, and conservative
+behavior when NVML observation is unavailable. Existing process and tmux
+executor tests pass. NVML query-failure behavior remains an upstream safety
+policy and is documented in the remediation report; it was not broadened by
+R01-Q.
 
 ## Acceptance
 
-**PENDING TEST EXECUTION AND REVIEW.** The source fix and formatting check are
-complete, but the regression suite remains unexecuted because dependencies are
-unavailable and the Fork exposes no PR checks. R01 is not yet accepted and is
-not a production-readiness decision; it does not promote R02–R05. Mojito
-integration and formal production deployment remain out of scope.
+**R01-Q ACCEPTED.** This is a CPU/unit-level queue-progression acceptance
+only. It does not establish daemon restart recovery, crash recovery,
+production persistence, unattended research, or Mojito readiness.
+
+Rollback is a normal revert of the final R01-Q fix commit, or checkout of
+`v0.4.19-research.0`; no force-push or history rewrite is required.

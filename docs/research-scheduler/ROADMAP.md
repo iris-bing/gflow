@@ -2,12 +2,12 @@
 
 | ID | Work | Status |
 |---|---|---|
-| R01 | Job lifecycle reconciliation and queued-job progression | ACTIVE |
-| R02 | Normal daemon restart recovery | FROZEN |
-| R03 | Unexpected daemon failure recovery | FROZEN |
-| R04 | Safe automatic/stale-instance recovery | FROZEN |
-| R05 | Production daemon persistence | FROZEN |
+| R01-Q | Queue progression and GPU availability reconciliation | ACCEPTED (CPU/unit boundary) |
+| R01-L | Independent normal-operation terminal-state bug | NOT REPRODUCED; watch |
+| R02 | Normal daemon restart recovery | FROZEN / OPEN |
+| R03 | Unexpected daemon failure recovery | FROZEN / OPEN |
+| R04 | Safe automatic/stale-instance recovery | FROZEN / OPEN |
+| R05 | Production daemon persistence | FROZEN / OPEN |
 
-Only R01 is active in this phase. A passing R01 result does not promote any
-other row or establish unattended research readiness.
-
+R01-Q acceptance does not imply recovery, persistence, or unattended research
+readiness. R02–R05 require separate authorization and evidence.

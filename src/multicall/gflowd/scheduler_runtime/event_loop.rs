@@ -18,7 +18,7 @@ pub async fn run_event_driven(
     };
 
     // Spawn all event handlers and monitors
-    let mut handles = vec![
+    let handles = vec![
         // Scheduler trigger handler with debouncing
         tokio::spawn(
             scheduler_trigger_handler_with_debounce(
@@ -396,6 +396,17 @@ mod tests {
         // Fail the running job the way `POST /jobs/{id}/fail` does, without
         // the GPU monitor running in between.
         assert!(state.write().await.explicit_fail_job(high).await);
+        // Recreate the stale cached observation that the regression fixes:
+        // the terminal transition happened, but no GPU poll has reconciled
+        // the slot yet.
+        state
+            .write()
+            .await
+            .scheduler
+            .gpu_slots_mut()
+            .get_mut("test-gpu")
+            .unwrap()
+            .available = false;
 
         trigger_scheduling(&state, &events).await;
         assert_eq!(started_rx.try_recv().ok(), Some(low));

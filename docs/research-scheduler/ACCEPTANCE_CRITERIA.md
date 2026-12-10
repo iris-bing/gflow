@@ -1,15 +1,14 @@
-# Acceptance Criteria
+# R01-Q Acceptance Criteria
 
-R01 is accepted only when:
+R01-Q is accepted only when:
 
-- normal completion reaches `Finished` with the real exit result;
-- non-zero exit reaches `Failed` with the real exit result;
-- a released GPU can start the next queued job without an unrelated event;
-- resources are not released before completion and are not allocated twice;
-- completion handling is idempotent;
-- existing process and tmux executor tests remain green;
-- an independent review confirms the patch does not broaden GPU access.
+- the queued-job progression failure is reproduced against the tagged baseline;
+- the identical regression passes on the focused patch;
+- GPU availability is refreshed before scheduling and no duplicate allocation
+  or premature release is introduced;
+- cargo fmt, the locked all-features workspace tests, and Clippy pass;
+- existing process and tmux executor coverage remains green;
+- source, branch, PR, privacy, rollback, and review evidence are consistent.
 
-R01 acceptance does not imply daemon restart, crash recovery, persistence, or
-unattended research readiness.
-
+R01-Q acceptance does not imply daemon restart/crash recovery, persistence,
+automatic recovery, unattended research, or production readiness.

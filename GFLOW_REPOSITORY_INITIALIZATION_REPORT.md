@@ -6,7 +6,7 @@ Date: 2026-12-10
 
 - Fork: https://github.com/iris-bing/gflow
 - Upstream: https://github.com/AndPuQing/gflow
-- Local checkout: `/home/shuaibing/mojito-workspace/gflow`
+- Local checkout: this repository checkout
 - Visibility: public fork
 - Default branch: `main`
 - Origin: `iris-bing/gflow`
@@ -35,4 +35,3 @@ Only public source, generalized failure descriptions, public version metadata,
 and source-level regression evidence are included. Private server details,
 GPU UUIDs, credentials, access tokens, absolute paths outside this repository,
 and raw logs are excluded.
-
