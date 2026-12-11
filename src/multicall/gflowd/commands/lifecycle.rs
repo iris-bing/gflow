@@ -152,14 +152,22 @@ pub fn daemon_lock_held() -> Result<bool> {
     lock_held_at(&path)
 }
 
-fn read_identity_at(path: &Path) -> Option<DaemonIdentity> {
-    let content = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&content).ok()
+fn read_identity_at(path: &Path) -> Result<Option<DaemonIdentity>> {
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(error).with_context(|| format!("failed to read {}", path.display()))
+        }
+    };
+    serde_json::from_str(&content)
+        .with_context(|| format!("invalid daemon identity in {}", path.display()))
+        .map(Some)
 }
 
 /// Read the daemon identity previously written into the lock file.
-pub fn read_daemon_identity() -> Option<DaemonIdentity> {
-    let path = daemon_lock_path().ok()?;
+pub fn read_daemon_identity() -> Result<Option<DaemonIdentity>> {
+    let path = daemon_lock_path()?;
     read_identity_at(&path)
 }
 
@@ -199,43 +207,58 @@ pub fn process_start_time(pid: u32) -> Option<u64> {
 /// True when the process at `identity.pid` is still the same daemon we
 /// recorded at startup (same pgid and, where available, same start time).
 /// Refuses to treat a recycled PID as our daemon.
-pub fn process_identity_matches(identity: &DaemonIdentity) -> bool {
+pub fn process_identity_matches(identity: &DaemonIdentity) -> Result<bool> {
     if !process_alive(identity.pid) {
-        return false;
+        return Ok(false);
     }
     let current_pgid = unsafe { libc::getpgid(identity.pid as libc::pid_t) };
-    if current_pgid != identity.pgid {
-        return false;
+    if current_pgid == -1 {
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("failed to query process group for PID {}", identity.pid));
     }
-    identity
-        .start_time
-        .map(|expected| process_start_time(identity.pid) == Some(expected))
-        .unwrap_or(true)
+    if current_pgid != identity.pgid {
+        return Ok(false);
+    }
+    let Some(expected) = identity.start_time else {
+        return Ok(true);
+    };
+    let current = process_start_time(identity.pid).ok_or_else(|| {
+        anyhow::anyhow!("unable to verify start time for live PID {}", identity.pid)
+    })?;
+    Ok(current == expected)
 }
 
 /// Re-verify, immediately before signalling, that `pid` is still the live
 /// daemon holding the lock and matching the recorded identity. Closes the
 /// TOCTOU window between the liveness probe and the signal so a recycled PID
 /// is never signalled.
-pub fn verify_before_signal(pid: u32) -> bool {
+pub fn verify_before_signal(pid: u32) -> Result<bool> {
     if !process_alive(pid) {
-        return false;
+        return Ok(false);
     }
-    match read_daemon_identity() {
-        Some(identity) if identity.pid == pid => process_identity_matches(&identity),
-        _ => false,
+    let Some(identity) = read_daemon_identity()? else {
+        anyhow::bail!("daemon identity is unavailable while verifying PID {pid}");
+    };
+    if identity.pid != pid {
+        return Ok(false);
     }
-}
-
-fn remove_file_if_exists(path: &Path) {
-    let _ = std::fs::remove_file(path);
+    process_identity_matches(&identity)
 }
 
 /// Remove the daemon lock file (used to clean up a stale lock after the
 /// daemon has exited; flock is unaffected by unlinking).
-pub fn remove_daemon_lock() {
-    if let Ok(path) = daemon_lock_path() {
-        remove_file_if_exists(&path);
+pub fn remove_daemon_lock() -> Result<bool> {
+    remove_lock_at_if_unheld(&daemon_lock_path()?)
+}
+
+fn remove_lock_at_if_unheld(path: &Path) -> Result<bool> {
+    let Some(_probe) = try_acquire_lock_at(path)? else {
+        return Ok(false);
+    };
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("failed to remove {}", path.display())),
     }
 }
 
@@ -247,16 +270,20 @@ pub fn remove_daemon_lock() {
 /// "not running".
 pub fn direct_daemon_pid() -> Result<Option<u32>> {
     if daemon_lock_held()? {
-        if let Some(identity) = read_daemon_identity() {
-            if process_identity_matches(&identity) {
-                return Ok(Some(identity.pid));
-            }
+        let Some(identity) = read_daemon_identity()? else {
+            anyhow::bail!("daemon lock is held but daemon identity is unavailable");
+        };
+        if process_identity_matches(&identity)? {
+            return Ok(Some(identity.pid));
         }
-        // Lock is held but the identity does not match: this is not our
-        // daemon (or a stale record). Never signal it; leave the lock alone.
+        anyhow::bail!(
+            "daemon lock is held but its identity does not match PID {}",
+            identity.pid
+        );
     } else {
-        // No daemon holds the lock (crashed): clean up the stale lock file.
-        remove_daemon_lock();
+        // No daemon holds the lock (crashed): clean up only through a probe FD
+        // held across unlink, so a replacement cannot acquire the old inode.
+        remove_daemon_lock()?;
     }
     Ok(None)
 }
@@ -313,7 +340,7 @@ mod tests {
 
         // direct_daemon_pid end-to-end uses the real runtime dir, so exercise
         // the identity/cleanup path here directly.
-        assert!(read_identity_at(&path).is_some());
+        assert!(read_identity_at(&path).unwrap().is_some());
     }
 
     #[test]
@@ -330,7 +357,7 @@ mod tests {
             instance_binding: None,
         };
         write_identity_at(&mut file, &identity).unwrap();
-        assert!(!process_identity_matches(&identity));
+        assert!(!process_identity_matches(&identity).unwrap());
         // A self-identity (our own process) must match.
         let self_id = DaemonIdentity {
             pid: std::process::id(),
@@ -338,7 +365,7 @@ mod tests {
             start_time: process_start_time(std::process::id()),
             instance_binding: None,
         };
-        assert!(process_identity_matches(&self_id));
+        assert!(process_identity_matches(&self_id).unwrap());
     }
 
     #[test]
@@ -353,7 +380,39 @@ mod tests {
             instance_binding: None,
         };
         write_identity_at(&mut file, &identity).unwrap();
-        assert_eq!(read_identity_at(&path).unwrap(), identity);
+        assert_eq!(read_identity_at(&path).unwrap().unwrap(), identity);
+    }
+
+    #[test]
+    fn malformed_identity_is_unknown_not_a_stale_match() {
+        let dir = temp_lock_dir();
+        let path = dir.path().join("gflowd.lock");
+        std::fs::write(&path, "not-json").unwrap();
+
+        let error = read_identity_at(&path).expect_err("malformed identity must be unknown");
+        assert!(error.to_string().contains("invalid daemon identity"));
+    }
+
+    #[test]
+    fn stale_lock_cleanup_holds_probe_until_unlink() {
+        let dir = temp_lock_dir();
+        let path = dir.path().join("gflowd.lock");
+        std::fs::write(&path, "stale").unwrap();
+
+        assert!(remove_lock_at_if_unheld(&path).unwrap());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn held_lock_with_malformed_identity_is_never_cleaned() {
+        let dir = temp_lock_dir();
+        let path = dir.path().join("gflowd.lock");
+        let _held = try_acquire_lock_at(&path).unwrap().expect("lock free");
+        std::fs::write(&path, "not-json").unwrap();
+
+        assert!(read_identity_at(&path).is_err());
+        assert!(!remove_lock_at_if_unheld(&path).unwrap());
+        assert!(path.exists());
     }
 
     #[test]

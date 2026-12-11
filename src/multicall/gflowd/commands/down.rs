@@ -23,10 +23,11 @@ pub async fn handle_down() -> Result<()> {
         // Re-verify identity immediately before signalling so a PID that was
         // recycled to an unrelated process since the liveness probe is never
         // signalled (flock auto-released on crash; identity check on reuse).
-        if !super::lifecycle::verify_before_signal(pid) {
-            super::lifecycle::remove_daemon_lock();
-            println!("gflowd is not running (stale lock cleaned up).");
-            return Ok(());
+        if !super::lifecycle::verify_before_signal(pid)? {
+            anyhow::bail!(
+                "refusing to stop daemon PID {}: identity no longer matches while lock is held",
+                pid
+            );
         }
         unsafe {
             libc::kill(pid as libc::pid_t, libc::SIGTERM);
@@ -50,7 +51,13 @@ pub async fn handle_down() -> Result<()> {
                 libc::kill(pid as libc::pid_t, libc::SIGKILL);
             }
         }
-        super::lifecycle::remove_daemon_lock();
+        if super::lifecycle::daemon_lock_held()? {
+            anyhow::bail!(
+                "daemon PID {} stopped signaling but its lock remains held",
+                pid
+            );
+        }
+        super::lifecycle::remove_daemon_lock()?;
         println!("gflowd stopped.");
         return Ok(());
     }

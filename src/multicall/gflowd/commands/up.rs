@@ -121,8 +121,8 @@ fn start_daemon_direct(options: &super::DaemonStartOptions<'_>) -> Result<()> {
     // child bails if another direct daemon already holds the lock).
     let mut acquired = false;
     for _ in 0..30 {
-        if let Some(identity) = super::lifecycle::read_daemon_identity() {
-            if identity.pid == pid && super::lifecycle::process_identity_matches(&identity) {
+        if let Some(identity) = super::lifecycle::read_daemon_identity()? {
+            if identity.pid == pid && super::lifecycle::process_identity_matches(&identity)? {
                 acquired = true;
                 break;
             }

@@ -44,7 +44,7 @@ async fn restart_direct(
     daemon_overrides: super::super::cli::DaemonOverrideArgs,
     verbosity: Verbosity,
 ) -> Result<()> {
-    if !super::lifecycle::verify_before_signal(pid) {
+    if !super::lifecycle::verify_before_signal(pid)? {
         return Err(anyhow!(
             "refusing to restart direct daemon: PID {} identity no longer matches",
             pid

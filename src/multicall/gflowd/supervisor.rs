@@ -67,7 +67,7 @@ pub fn request_stop(pid: Option<u32>) -> Result<()> {
     let Some(pid) = pid else {
         return Ok(());
     };
-    if !lifecycle::verify_before_signal(pid) {
+    if !lifecycle::verify_before_signal(pid)? {
         bail!(
             "refusing to stop daemon PID {}: identity no longer matches",
             pid
@@ -83,7 +83,7 @@ pub fn request_stop(pid: Option<u32>) -> Result<()> {
 }
 
 pub fn request_restart(pid: u32) -> Result<()> {
-    if !lifecycle::verify_before_signal(pid) {
+    if !lifecycle::verify_before_signal(pid)? {
         bail!(
             "refusing to restart daemon PID {}: identity no longer matches",
             pid
@@ -172,7 +172,7 @@ impl ManagedDaemon {
         match self {
             Self::Child(child) => Ok(child.try_wait()?.map(|_| ())),
             Self::Adopted(identity) => {
-                if lifecycle::process_identity_matches(identity) {
+                if lifecycle::process_identity_matches(identity)? {
                     return Ok(None);
                 }
                 if lifecycle::daemon_lock_held()? {
@@ -194,10 +194,10 @@ fn spawn_or_adopt_daemon(
     expected_binding: &str,
 ) -> Result<ManagedDaemon> {
     if lifecycle::daemon_lock_held()? {
-        let Some(identity) = lifecycle::read_daemon_identity() else {
+        let Some(identity) = lifecycle::read_daemon_identity()? else {
             bail!("daemon lock is held but its identity is unavailable; refusing recovery");
         };
-        if !lifecycle::process_identity_matches(&identity) {
+        if !lifecycle::process_identity_matches(&identity)? {
             bail!(
                 "daemon lock identity for PID {} is not valid; refusing recovery",
                 identity.pid
@@ -249,7 +249,7 @@ async fn stop_managed_daemon(daemon: &mut ManagedDaemon) -> Result<()> {
             Ok(())
         }
         ManagedDaemon::Adopted(identity) => {
-            if !lifecycle::process_identity_matches(identity) {
+            if !lifecycle::process_identity_matches(identity)? {
                 bail!(
                     "refusing to stop adopted daemon PID {}: identity no longer matches",
                     identity.pid
@@ -266,7 +266,7 @@ async fn stop_managed_daemon(daemon: &mut ManagedDaemon) -> Result<()> {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
             if lifecycle::process_alive(identity.pid) {
-                if !lifecycle::process_identity_matches(identity) {
+                if !lifecycle::process_identity_matches(identity)? {
                     bail!(
                         "refusing to force-stop adopted daemon PID {}: identity changed",
                         identity.pid
