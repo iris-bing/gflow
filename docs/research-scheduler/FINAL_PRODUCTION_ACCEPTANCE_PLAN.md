@@ -1,0 +1,45 @@
+# Final Production Acceptance Plan
+
+This is a checklist only. R05 does not execute it.
+
+## Source and lifecycle review
+
+- Review the cumulative R01–R05 diff with an independent reviewer.
+- Confirm lock ownership, PID/start-time identity, stop semantics, bounded
+  retry, durable runner adoption, and CLI compatibility.
+- Verify no second scheduler, queue, GPU state store, or resubmission path.
+
+## Local RTX 3060
+
+- Reconfirm live GPU identity and authorization before every test.
+- Run normal CUDA submission, queue progression, external occupancy protection,
+  failure, cancellation, timeout, daemon restart/crash recovery, persistent
+  supervisor hosting, and cleanup within an explicit budget.
+
+## Remote validation
+
+- Obtain fresh authorization for the exact remote GPU; historical GPU 2
+  authorization is not inherited automatically.
+- Verify SSH disconnect, long CUDA job, queue sharing, daemon recovery,
+  persistent hosting, GPU safety, and cleanup.
+
+## Remaining safety matrix
+
+- Exercise NVML/GPU query failure and critical crash windows.
+- Validate native tmux recovery only if explicitly selected for support.
+- Validate systemd lifecycle and cgroup behavior in an accessible user-manager
+  environment.
+- Validate last logout/linger only with explicit permission.
+- Use boot-identity simulation for reboot reconciliation; do not reboot a shared
+  host as part of this plan.
+
+## Release decision
+
+Choose exactly one after evidence review: GO, CONDITIONAL GO, or NO-GO. State
+the supported hosting mode and executor type; do not generalize unsupported
+combinations.
+
+## Integration gate
+
+Only after final production acceptance may the team consider PR review/merge, a
+stable release, formal deployment, or Mojito V5 integration.

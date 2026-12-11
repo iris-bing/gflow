@@ -27,7 +27,10 @@
 - R04: safe automatic recovery is accepted within the verified direct/process,
   CPU-only scope; tmux/systemd/persistence and unknown external-state cases
   remain bounded as documented in the R04 report.
-- R05: production persistence remains open and frozen.
+- R05: production persistence is partially resolved. The generated user unit
+  now hosts `gflowd supervise` with bounded outer restart policy and explicit
+  stop routing, but this environment denied `systemctl --user`, so service,
+  logout, cgroup, and reboot persistence remain unverified.
 
 A passing R01-Q does not promote any recovery track or establish unattended
 research readiness.

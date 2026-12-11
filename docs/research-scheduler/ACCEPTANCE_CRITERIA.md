@@ -47,4 +47,7 @@ R04 does not establish tmux crash recovery, systemd cgroup behavior, supervisor
 persistence across logout/reboot, real GPU/NVML failure recovery, or
 unattended production research. Ambiguous liveness, lock, configuration, state,
 or GPU conditions must fail closed. R05 remains responsible for production
-service persistence and operational deployment.
+service persistence and operational deployment. R05's generated service must
+host the existing `gflowd supervise` command with bounded outer restart policy
+and explicit stop routing; a user-manager runtime denial is partial resolution,
+not persistence PASS.
