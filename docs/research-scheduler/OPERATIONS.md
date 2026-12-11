@@ -14,6 +14,17 @@ Use a user-owned install directory and an explicit gflow configuration. Do not
 overwrite another gflow installation. Verify the config's state, data, runtime,
 and log directories before starting.
 
+For the accepted candidate, build from the frozen commit and install only into
+a user-owned location:
+
+```bash
+git checkout 90e7e229daf58d8b63ae8e6f6057772fb1a1af57
+cargo build --locked --release
+install -Dm755 target/release/gflow "$HOME/.local/bin/gflow"
+```
+
+Do not install into a shared system directory without separate authorization.
+
 ## Candidate start and checks
 
 When a user systemd manager is available:
@@ -35,12 +46,46 @@ with a unique test configuration. tmux can detach that process from a terminal,
 but tmux hosting is not equivalent to verified logout, boot, or supervisor
 failure persistence.
 
+For a remote host, copy the same user-owned binary and a host-local config,
+select only explicitly authorized GPU indices, and run an independent
+scheduler. This fork does not provide a central cross-host queue.
+
 ## Daily use
 
 Use the normal CLI for submission, queue/status queries, and logs. Recovery
 evidence is stored as `gflowd-recovery.jsonl` under gflow's persistent data log
 directory. Never resubmit a job whose state is unknown; inspect durable results
 and recovery evidence first.
+
+The verified process-executor workflow is:
+
+```bash
+gflowd supervise --config "$GFLOW_CONFIG" --gpus 0 --restart-delay-secs 5
+gbatch --gpus 1 --name <name> --conda-env <env> <command> <args...>
+gqueue
+gjob show <job_id>
+gjob log <job_id>
+gcancel <job_id>
+```
+
+Pass the executable and its arguments separately. A single quoted command
+string is treated as one executable path by the process runner. Use `--shared`
+only for experiments that explicitly permit sharing, and keep the allowlist
+narrower than the host's total GPUs whenever possible.
+
+The built-in dashboard is served at `http://<host>:<port>/ui`; the daemon also
+exposes `/status`, `/health`, `/info`, `/jobs`, `/events`, `/stats`, and
+`/metrics`. These interfaces are operator tools, not an access-control
+boundary.
+
+For an SSH-only host, forward the configured daemon port:
+
+```bash
+ssh -N -L 59000:127.0.0.1:59000 <user>@<host>
+```
+
+Replace `59000` with the configured port. This forwards one independent
+scheduler and does not create multi-host placement.
 
 ## Maintenance and stop
 
@@ -87,6 +132,17 @@ Stop the candidate through `gflowd stop`, remove only the candidate user unit if
 one was installed, and retain gflow state and log directories. Revert the R05
 commits to restore the previous service generator; do not delete job state or
 recovery evidence as a substitute for rollback.
+
+Before rollback, capture `gflowd status`, `gqueue -a`, `gjob show`, `gjob log`,
+and the recovery log. If ownership or process identity is unknown, stop
+destructive maintenance and inspect the lock/identity files; never remove a
+lock or resubmit an uncertain job by guesswork.
+
+## Release boundary
+
+This runbook documents supervised use only. It does not authorize formal
+installation, linger, reboot, power-loss recovery, native tmux recovery,
+system-level GPU isolation, or unattended research.
 
 ## Stage A validation update
 

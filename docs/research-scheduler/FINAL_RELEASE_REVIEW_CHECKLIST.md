@@ -1,7 +1,9 @@
 # Final Release Review Checklist
 
-Status: **NO-GO — P0 blockers outstanding**
-Candidate: `c0d2be96bfc6cfdd07fdb879d01dec31311b8e72`
+Current status: **GO FOR SUPERVISED RESEARCH USE**
+Accepted candidate: `90e7e229daf58d8b63ae8e6f6057772fb1a1af57`
+Historical NO-GO decisions below are retained as evidence; they are not the
+current gate.
 
 ## Evidence and source review
 
@@ -73,3 +75,36 @@ F-001 and F-002 implementation closure evidence is recorded in
 `ac4dc53` and `351cdad`; the full serial CPU suite and static checks pass.
 This updates implementation readiness only. The original NO-GO is preserved
 pending independent re-review and separately authorized GPU acceptance.
+
+## Final Candidate GPU Acceptance — 2026-12-11
+
+- [x] Candidate `90e7e229daf58d8b63ae8e6f6057772fb1a1af57` verified before testing.
+- [x] F-001 and F-002 independently reviewed as CLOSED; no new P0.
+- [x] Final local GPU Tests A–E passed on the authorized RTX 3060.
+- [x] Job 5 command-wrapper failure retained as a harness error; Job 6 corrected
+  the invocation and completed equivalent CUDA validation.
+- [x] Job 7 daemon-child crash and offline completion recovered the same Job ID.
+- [x] Job 8 Supervisor crash and temporary systemd user-unit adoption passed.
+- [x] Approximate GPU use was 128 seconds of the 180-second budget.
+- [x] No duplicate execution, conflicting daemon, or GPU leak remained.
+- [x] Temporary services, runners, ports, and compute processes were cleaned.
+- [x] B1/B2 private reports remain untracked and were not uploaded.
+- [x] Working-tree `git diff --check` is clean after the two Markdown whitespace
+  fixes; cumulative-range check still reports those historical lines in the
+  already-accepted closure commit, with no source whitespace issue.
+
+## Release preparation gates
+
+- [x] Release notes, operations runbook, Agent contract, and this checklist
+  describe supervised use only.
+- [x] Proposed version is `v0.4.19-research.1`; no tag or release was created.
+- [x] PR #1 remains OPEN / Draft with base `develop`; no merge or Ready action.
+- [ ] Separate GitHub egress authorization for the new documentation commit.
+- [ ] Independent review of the final documentation diff.
+- [ ] Final maintainer approval before merge or release.
+
+## Current decision
+
+**GO FOR SUPERVISED RESEARCH USE.** This is a supported-scope decision, not a
+merge, release, formal deployment, Mojito integration, or unattended-research
+approval.

@@ -1,7 +1,7 @@
 # gflow Final Safety Invariant Closure
 
-Date: 2026-12-11  
-Baseline: `e8e527d484b8b2c8c2ae03f4e08f27a4200d22f1`  
+Date: 2026-12-11
+Baseline: `e8e527d484b8b2c8c2ae03f4e08f27a4200d22f1`
 Scope: CPU-only F-001/F-002 closure. No real GPU, remote host, service, Mojito, or production change was used.
 
 ## Executive Summary
