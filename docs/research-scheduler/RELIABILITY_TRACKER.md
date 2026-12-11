@@ -66,3 +66,21 @@ rather than reaching Level 0, and logout/boot/GPU scopes remain untested.
   systemd run, Job 1/2 completion, and 31/31 serial daemon E2E tests.
 - GPU, remote, logout/linger, reboot, and unattended research remain
   unverified and are not promoted by this result.
+
+## Final CPU Safety Gate
+
+- Status: **PASS** for the local CPU-only process-executor and isolated
+  user-systemd lifecycle boundary.
+- G1 adopted-daemon stop re-verifies identity before forced termination and
+  reports signal failures.
+- G2 adoption requires a non-secret binding of instance paths, config sources,
+  environment, and daemon overrides; mismatches fail closed.
+- G3 systemd cancel, timeout, explicit stop, and post-adoption crash recovery
+  passed with no residual owned processes.
+- G4 nested crash-loop testing reached `recovery_exhausted` and systemd
+  ultimately entered `failed` after its bounded start limit.
+- G5 completion persistence and recovery regressions passed.
+- Full serial regression: 416 unit, 32 daemon E2E, 17 integration, 21 doctest
+  (3 ignored), 0 failures. See `GFLOW_FINAL_CPU_SAFETY_GATE_REPORT.md`.
+- This permits a separately authorized supervised Stage B GPU acceptance; it
+  does not establish GPU, remote, reboot, or unattended readiness.

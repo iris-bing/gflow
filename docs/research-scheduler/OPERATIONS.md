@@ -69,6 +69,18 @@ operator inspection; do not increase the limit blindly.
   recovery fails closed and requires operator inspection.
 - Real GPU persistence is reserved for final production acceptance.
 
+## Final CPU safety boundary
+
+Before a GPU acceptance, verify that the adopted daemon's instance binding
+matches the supervisor configuration. The binding covers the XDG instance
+directories, config sources, relevant `GFLOW_*` environment, and explicit GPU
+or executor overrides; a mismatch is not recoverable by manual resubmission.
+Forced adopted-daemon termination re-checks PID/PGID/start-time identity and
+reports failed signals. The final CPU gate passed isolated systemd cancel,
+timeout, explicit stop, post-adoption crash recovery, bounded nested retries,
+and completion persistence. This is still supervised CPU evidence, not an
+autonomous or real-GPU production approval.
+
 ## Rollback
 
 Stop the candidate through `gflowd stop`, remove only the candidate user unit if

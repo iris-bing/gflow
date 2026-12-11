@@ -59,3 +59,10 @@ systemd supervisor-crash scope**. The generated unit uses `KillMode=process`
 and the supervisor adopts a surviving daemon by verified identity. This does
 not authorize autonomous research, GPU/remote deployment, logout/linger,
 reboot validation, formal service installation, or Mojito integration.
+
+Final CPU Safety Gate result: **PASS** within the local CPU-only process and
+isolated user-systemd scope. Adopted-daemon termination, configuration binding,
+systemd cleanup, nested retry bounds, completion persistence, and the complete
+serial regression suite are accepted. Stage B requires a new explicit GPU
+budget and supervised execution; GPU, remote, logout, linger, reboot, and
+unattended claims remain open.

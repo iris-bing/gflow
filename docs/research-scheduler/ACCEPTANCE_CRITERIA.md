@@ -67,3 +67,13 @@ identity, original Job IDs complete once, explicit stop remains terminal, and
 the serial daemon regression suite is green. Unknown identity or lock state
 must fail closed. This does not establish systemd logout/boot persistence, GPU
 or remote recovery, or unattended research readiness.
+
+## Final CPU Safety Gate
+
+The final CPU gate passes only when adopted-daemon stop re-checks identity
+before forced termination, adoption binds to the expected instance/config and
+daemon overrides, isolated systemd cancel/timeout/stop cleanup passes, adopted
+daemon crash recovery passes, nested inner/outer retry reaches a terminal
+failure state, completion evidence is retained on persistence failure, and the
+complete serial workspace suite is green. This result authorizes only a fresh,
+supervised Stage B GPU acceptance; it does not authorize autonomous research.
