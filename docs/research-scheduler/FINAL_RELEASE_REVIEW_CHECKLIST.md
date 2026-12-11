@@ -52,3 +52,16 @@ The original NO-GO decision is preserved. F-001, F-002, and F-003 were fixed
 and tested in `GFLOW_FINAL_RELEASE_BLOCKER_REMEDIATION_REPORT.md`. The current
 implementation status is **READY FOR INDEPENDENT RE-REVIEW**; no merge, release,
 GPU rerun, Mojito integration, or autonomous-research claim follows.
+
+## Final Independent Delta Review — 2026-12-11
+
+The candidate `642bbd0a9964ac20e04c6ed4f149b00f1d763f3c` is synchronized and
+the independent CPU regression is green. F-003 is closed. F-001 and F-002 are
+only partially closed: unmatched current GPU identities can leave a cached
+slot available, and `gflowd down` can remove the lock after an indeterminate
+identity verification result. Both remain P0 release blockers.
+
+Independent report: `GFLOW_FINAL_INDEPENDENT_DELTA_REVIEW.md`.
+
+Decision: **NO-GO — residual F-001/F-002 P0 paths require minimal fixes and a
+fresh independent review.**
