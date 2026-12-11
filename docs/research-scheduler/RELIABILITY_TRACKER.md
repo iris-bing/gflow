@@ -22,8 +22,10 @@
 - R02: normal restart recovery is accepted at Level 0 for the verified
   direct/process CPU-only path; tmux and systemd-hosted restart coverage remains
   bounded as documented in the R02 report.
-- R03/R04: unexpected daemon failure, stale-instance recovery, and unknown-state
-  handling remain open and frozen.
+- R03: unexpected daemon failure recovery is accepted at Level 0 for the
+  verified manually restarted direct/process CPU-only path; see the R03 report.
+- R04: automatic stale-instance recovery and unknown-state handling remain
+  open and frozen.
 - R05: production persistence remains open and frozen.
 
 A passing R01-Q does not promote any recovery track or establish unattended

@@ -21,3 +21,14 @@ SIGUSR2 handoff, preserve the runner and Job ID, recover durable completion
 evidence, preserve pending work, and avoid duplicate execution. Explicit
 `gflowd stop` remains terminating. Systemd service restart and unexpected
 daemon failure are outside this acceptance and remain R03/R05 work.
+
+## R03 — Unexpected daemon failure recovery
+
+R03 is accepted at Level 0 only for the verified manually restarted,
+direct-hosted, process-executor, CPU-only path. A controlled daemon SIGKILL
+must leave the detached runner alive or preserve its durable result; a
+replacement daemon must recover the original Job ID, final state and exit code,
+preserve pending queue ownership, and avoid duplicate execution. Automatic
+stale-instance cleanup, service restart, tmux crash recovery and real GPU
+recovery remain outside this acceptance and belong to R04/R05 or final
+production acceptance.
