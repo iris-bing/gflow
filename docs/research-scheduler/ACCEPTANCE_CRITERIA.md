@@ -68,6 +68,17 @@ the serial daemon regression suite is green. Unknown identity or lock state
 must fail closed. This does not establish systemd logout/boot persistence, GPU
 or remote recovery, or unattended research readiness.
 
+## Stage B.2 — Remote GPU final acceptance
+
+The remote GPU gate is conditional for supervised process-executor use only.
+The verified boundary includes GPU allowlisting, real CUDA execution, shared
+queueing from independent clients, external occupancy protection, SSH
+disconnect independence, failure/cancel/timeout cleanup, daemon crash
+recovery, and systemd-hosted supervisor crash recovery. A complete-daemon
+downtime completion result is not accepted as Level 0 unless durable completion
+is observed without terminating the payload. Native tmux, last logout, linger,
+boot, reboot, and unattended research remain unverified.
+
 ## Final CPU Safety Gate
 
 The final CPU gate passes only when adopted-daemon stop re-checks identity

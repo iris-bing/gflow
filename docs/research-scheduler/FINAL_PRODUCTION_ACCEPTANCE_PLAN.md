@@ -66,3 +66,11 @@ systemd cleanup, nested retry bounds, completion persistence, and the complete
 serial regression suite are accepted. Stage B requires a new explicit GPU
 budget and supervised execution; GPU, remote, logout, linger, reboot, and
 unattended claims remain open.
+
+Stage B.2 result: **CONDITIONAL GO FOR SUPERVISED RESEARCH USE** for the
+authorized remote GPU with the process executor and independently hosted user
+level systemd supervisor. Real CUDA, queueing, external occupancy protection,
+SSH disconnect, daemon crash, supervisor crash, failure, cancellation, timeout,
+and cleanup passed. Full-daemon-downtime completion did not reach Level 0;
+native tmux, last logout, linger, boot, and reboot remain untested. Do not
+promote this result to autonomous research or Mojito integration.

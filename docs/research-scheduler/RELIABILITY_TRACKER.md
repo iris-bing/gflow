@@ -84,3 +84,19 @@ rather than reaching Level 0, and logout/boot/GPU scopes remain untested.
   (3 ignored), 0 failures. See `GFLOW_FINAL_CPU_SAFETY_GATE_REPORT.md`.
 - This permits a separately authorized supervised Stage B GPU acceptance; it
   does not establish GPU, remote, reboot, or unattended readiness.
+
+## Stage B.2 — Remote GPU Final Acceptance
+
+- Status: **CONDITIONAL GO FOR SUPERVISED RESEARCH USE** for the authorized
+  remote GPU, process executor, and independently hosted user-level systemd
+  test instance.
+- Real evidence: CUDA smoke, two-client shared queue, exclusive allocation,
+  external occupancy protection, SSH disconnect independence, failure/cancel/
+  timeout, daemon SIGKILL recovery, and supervisor SIGKILL recovery passed.
+- Boundary: completion during complete daemon downtime did not reach Level 0;
+  the payload failed safely when the transient service was stopped. Native tmux
+  executor, last logout, linger, boot, and reboot remain untested.
+- Evidence: `GFLOW_STAGE_B2_REMOTE_GPU_FINAL_ACCEPTANCE_REPORT.md` (private
+  remote identity details are intentionally kept out of public documentation).
+- This result does not establish autonomous research readiness or authorize
+  Mojito integration.
