@@ -1,3 +1,4 @@
+use super::gpu::GpuObservationFailure;
 use super::gpu::{format_manual_ignore_reason, format_unmanaged_process_reason};
 use super::*;
 use gflow::core::executor::Executor;
@@ -58,6 +59,54 @@ fn formats_gpu_process_reasons() {
         format_unmanaged_process_reason(&[222, 333]),
         "unmanaged(pid=222,333)"
     );
+}
+
+#[tokio::test]
+async fn incomplete_nvml_observation_never_schedules_from_stale_available_cache() {
+    for failure in [
+        GpuObservationFailure::DeviceCount,
+        GpuObservationFailure::DeviceLookup,
+        GpuObservationFailure::UuidLookup,
+        GpuObservationFailure::ProcessQuery,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut runtime = SchedulerRuntime::with_state_path(
+            Box::new(NoopExecutor),
+            dir.path().to_path_buf(),
+            None,
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )
+        .unwrap();
+        runtime.nvml = None;
+        runtime.fake_gpu_observation_failure = Some(failure);
+        runtime.scheduler.update_gpu_slots(HashMap::from([(
+            "test-gpu".into(),
+            GPUSlot {
+                index: 0,
+                available: true,
+                total_memory_mb: None,
+                reason: None,
+            },
+        )]));
+        runtime
+            .submit_job(Job::builder().gpus(1).submitted_by("tester").build())
+            .await
+            .unwrap();
+
+        runtime.refresh_gpu_slots();
+        let scheduled = runtime.scheduler.prepare_jobs_for_execution();
+        assert!(
+            scheduled.is_empty(),
+            "{failure:?} must not schedule from stale availability"
+        );
+
+        runtime.fake_gpu_observation_failure = None;
+        runtime.fake_gpu_processes = Some(HashMap::from([("test-gpu".into(), Vec::new())]));
+        runtime.refresh_gpu_slots();
+        assert_eq!(runtime.gpu_available(0), Some(true));
+    }
 }
 
 #[tokio::test]

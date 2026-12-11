@@ -3,44 +3,95 @@ use super::*;
 /// Compute PIDs NVML reports on one GPU, or why the query failed.
 type GpuProcessObservation = (GpuUuid, Result<Vec<u32>, String>);
 
+struct GpuObservationSnapshot {
+    observations: Vec<GpuProcessObservation>,
+    complete: bool,
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum GpuObservationFailure {
+    DeviceCount,
+    DeviceLookup,
+    UuidLookup,
+    ProcessQuery,
+}
+
 impl SchedulerRuntime {
     /// Snapshot the compute processes NVML reports on each managed GPU.
     ///
-    /// Returns `None` when there is no GPU process information at all (no
-    /// NVML, or the device count query failed); slots are then left as-is.
-    fn observe_gpu_processes(&self) -> Option<Vec<GpuProcessObservation>> {
+    /// Returns `None` only when NVML is unavailable. Incomplete NVML
+    /// observations are returned explicitly so refresh can fail closed.
+    fn observe_gpu_processes(&self) -> Option<GpuObservationSnapshot> {
+        #[cfg(test)]
+        if let Some(failure) = self.fake_gpu_observation_failure {
+            return match failure {
+                GpuObservationFailure::DeviceCount => Some(GpuObservationSnapshot {
+                    observations: Vec::new(),
+                    complete: false,
+                }),
+                GpuObservationFailure::DeviceLookup | GpuObservationFailure::UuidLookup => {
+                    Some(GpuObservationSnapshot {
+                        observations: Vec::new(),
+                        complete: false,
+                    })
+                }
+                GpuObservationFailure::ProcessQuery => Some(GpuObservationSnapshot {
+                    observations: vec![(
+                        "test-gpu".into(),
+                        Err("injected process query failure".into()),
+                    )],
+                    complete: false,
+                }),
+            };
+        }
+
         #[cfg(test)]
         if let Some(fake) = &self.fake_gpu_processes {
-            return Some(
-                fake.iter()
+            return Some(GpuObservationSnapshot {
+                observations: fake
+                    .iter()
                     .map(|(uuid, pids)| (uuid.clone(), Ok(pids.clone())))
                     .collect(),
-            );
+                complete: true,
+            });
         }
 
         let nvml = self.nvml.as_ref()?;
         let Ok(device_count) = nvml.device_count() else {
             tracing::warn!("Failed to query NVML device count during GPU refresh");
-            return None;
+            return Some(GpuObservationSnapshot {
+                observations: Vec::new(),
+                complete: false,
+            });
         };
 
         let mut observations = Vec::new();
+        let mut complete = true;
         for i in 0..device_count {
             let Ok(device) = nvml.device_by_index(i) else {
                 tracing::warn!(gpu_index = i, "Failed to query NVML device by index");
+                complete = false;
                 continue;
             };
             let Ok(uuid) = device.uuid() else {
                 tracing::warn!(gpu_index = i, "Failed to query NVML device UUID");
+                complete = false;
                 continue;
             };
             let processes = device
                 .running_compute_processes()
                 .map(|processes| processes.into_iter().map(|proc| proc.pid).collect())
                 .map_err(|error| format!("{error:?}"));
+            if processes.is_err() {
+                complete = false;
+            }
             observations.push((uuid, processes));
         }
-        Some(observations)
+        Some(GpuObservationSnapshot {
+            observations,
+            complete,
+        })
     }
 
     /// Recompute each slot's `available` flag from running jobs and the GPU
@@ -50,9 +101,18 @@ impl SchedulerRuntime {
     /// call this before every scheduling decision; otherwise a GPU freed since
     /// the last refresh still looks busy.
     pub(super) fn refresh_gpu_slots(&mut self) {
-        let Some(observations) = self.observe_gpu_processes() else {
+        let Some(snapshot) = self.observe_gpu_processes() else {
             return;
         };
+        if !snapshot.complete {
+            tracing::warn!("NVML GPU observation incomplete; blocking new GPU scheduling");
+            for slot in self.scheduler.gpu_slots_mut().values_mut() {
+                slot.available = false;
+                slot.reason = Some("nvml_observation_incomplete".to_string());
+            }
+            return;
+        }
+        let observations = snapshot.observations;
 
         let mut running_shared_gpu_indices = HashSet::new();
         let mut running_exclusive_gpu_indices = HashSet::new();
