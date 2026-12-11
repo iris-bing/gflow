@@ -98,3 +98,11 @@ daemon crash recovery passes, nested inner/outer retry reaches a terminal
 failure state, completion evidence is retained on persistence failure, and the
 complete serial workspace suite is green. This result authorizes only a fresh,
 supervised Stage B GPU acceptance; it does not authorize autonomous research.
+
+## Final release blocker remediation
+
+F-001, F-002, and F-003 are remediated only when the remediation report records
+deterministic baseline RED and patched GREEN evidence, complete serial CPU
+regression, Clippy, formatting, and cumulative diff-check success. This means
+readiness for independent re-review only; it is not release, GPU, or
+autonomous-research approval.

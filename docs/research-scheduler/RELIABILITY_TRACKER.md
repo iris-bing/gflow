@@ -112,3 +112,12 @@ rather than reaching Level 0, and logout/boot/GPU scopes remain untested.
   execution or GPU leakage.
 - Evidence: `GFLOW_STAGE_B3_OFFLINE_COMPLETION_RECOVERY_REPORT.md`.
 - Remote, tmux, logout/boot, and unattended research claims remain open.
+
+## Final release blocker remediation
+
+- Status: **READY FOR INDEPENDENT RE-REVIEW** after F-001/F-002/F-003 remediation.
+- F-001 fails closed on incomplete NVML discovery and recovers on complete observation.
+- F-002 propagates unknown daemon lock state through lifecycle and supervisor paths.
+- F-003 cumulative documentation diff check is clean.
+- Evidence: `GFLOW_FINAL_RELEASE_BLOCKER_REMEDIATION_REPORT.md`.
+- The original NO-GO remains; GPU, autonomous research, Mojito, and production deployment are not authorized.

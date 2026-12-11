@@ -45,3 +45,10 @@ Candidate: `c0d2be96bfc6cfdd07fdb879d01dec31311b8e72`
 
 **NO-GO until F-001 and F-002 in `GFLOW_FINAL_INDEPENDENT_RELEASE_REVIEW.md`
 are fixed, tested, and independently reviewed.**
+
+## Remediation follow-up — 2026-12-11
+
+The original NO-GO decision is preserved. F-001, F-002, and F-003 were fixed
+and tested in `GFLOW_FINAL_RELEASE_BLOCKER_REMEDIATION_REPORT.md`. The current
+implementation status is **READY FOR INDEPENDENT RE-REVIEW**; no merge, release,
+GPU rerun, Mojito integration, or autonomous-research claim follows.
