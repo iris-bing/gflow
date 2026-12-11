@@ -24,8 +24,9 @@
   bounded as documented in the R02 report.
 - R03: unexpected daemon failure recovery is accepted at Level 0 for the
   verified manually restarted direct/process CPU-only path; see the R03 report.
-- R04: automatic stale-instance recovery and unknown-state handling remain
-  open and frozen.
+- R04: safe automatic recovery is accepted within the verified direct/process,
+  CPU-only scope; tmux/systemd/persistence and unknown external-state cases
+  remain bounded as documented in the R04 report.
 - R05: production persistence remains open and frozen.
 
 A passing R01-Q does not promote any recovery track or establish unattended

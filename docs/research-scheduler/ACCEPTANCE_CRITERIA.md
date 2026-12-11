@@ -32,3 +32,19 @@ preserve pending queue ownership, and avoid duplicate execution. Automatic
 stale-instance cleanup, service restart, tmux crash recovery and real GPU
 recovery remain outside this acceptance and belong to R04/R05 or final
 production acceptance.
+
+## R04 — Safe automatic recovery
+
+R04 is accepted within the verified direct-hosted, process-executor, CPU-only
+scope when `gflowd supervise` owns a separate single-instance lock, starts the
+existing direct daemon, automatically replaces only its exact exited child,
+reuses R03 durable runner recovery, preserves Job IDs and completion evidence,
+and never resubmits jobs. The supervisor must bound retries, record recovery
+evidence, reject duplicate supervisors, preserve explicit `gflowd stop`, and
+route normal `gflowd restart` without competing replacement daemons.
+
+R04 does not establish tmux crash recovery, systemd cgroup behavior, supervisor
+persistence across logout/reboot, real GPU/NVML failure recovery, or
+unattended production research. Ambiguous liveness, lock, configuration, state,
+or GPU conditions must fail closed. R05 remains responsible for production
+service persistence and operational deployment.
