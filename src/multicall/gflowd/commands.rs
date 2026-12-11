@@ -7,6 +7,7 @@ pub mod down;
 pub mod init;
 pub mod lifecycle;
 pub mod reload;
+pub mod restart;
 pub mod status;
 pub mod systemd;
 pub mod up;
@@ -175,8 +176,7 @@ pub async fn handle_commands(
             down::handle_down().await?;
         }
         Commands::Restart(daemon_overrides) => {
-            down::handle_down().await?;
-            up::handle_up(config_path, daemon_overrides, verbosity).await?;
+            restart::handle_restart(config_path, daemon_overrides, verbosity).await?;
         }
         Commands::Reload(daemon_overrides) => {
             reload::handle_reload(config_path, daemon_overrides, verbosity).await?;

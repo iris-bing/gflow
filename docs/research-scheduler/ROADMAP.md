@@ -4,7 +4,7 @@
 |---|---|---|
 | R01-Q | Queue progression and GPU availability reconciliation | ACCEPTED (CPU/unit boundary) |
 | R01-L | Independent normal-operation terminal-state bug | NOT REPRODUCED; watch |
-| R02 | Normal daemon restart recovery | FROZEN / OPEN |
+| R02 | Normal daemon restart recovery | ACCEPTED (Level 0, verified direct/process CPU-only scope) |
 | R03 | Unexpected daemon failure recovery | FROZEN / OPEN |
 | R04 | Safe automatic/stale-instance recovery | FROZEN / OPEN |
 | R05 | Production daemon persistence | FROZEN / OPEN |

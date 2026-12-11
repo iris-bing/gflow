@@ -211,8 +211,10 @@ impl TestSandbox {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-        if (opts.tmux_hosted || opts.executor == "tmux") && !tmux_usable() {
-            eprintln!("Skipping daemon E2E test: tmux not usable");
+        if (opts.tmux_hosted || opts.executor == "tmux")
+            && (!tmux_usable() || !gflow::tmux::tmux_available())
+        {
+            eprintln!("Skipping daemon E2E test: tmux not available/usable");
             return None;
         }
 
@@ -424,7 +426,7 @@ impl TestSandbox {
             .env("XDG_DATA_HOME", &self.data_home)
             .env("XDG_RUNTIME_DIR", &self.runtime_dir)
             .env("GFLOW_DISABLE_DEV_AUTO", "1")
-            .args(["__multicall", "gflowd", "-vvv"]);
+            .args(["__multicall", "gflowd", "-vvv", "--direct-internal"]);
         let child = command
             .spawn()
             .expect("failed to spawn gflowd daemon directly");
@@ -618,7 +620,11 @@ async fn wait_for_tmux_session(name: &str, should_exist: bool, timeout: Duration
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn daemon_lifecycle_reload_and_health_endpoint() {
-    let Some(mut sandbox) = TestSandbox::new() else {
+    let Some(mut sandbox) = TestSandbox::with_opts(SandboxOpts {
+        tmux_hosted: true,
+        executor: "process",
+        custom_config: false,
+    }) else {
         return;
     };
 
@@ -1433,6 +1439,171 @@ async fn process_executor_re_adopts_after_daemon_handoff() {
     .await;
 
     sandbox.stop_daemon();
+}
+
+/// A normal maintenance restart must preserve a live process-executor runner,
+/// keep its Job ID, and avoid launching the payload a second time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn normal_restart_preserves_running_process_job() {
+    let Some(mut sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    sandbox.start_daemon();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    let marker = sandbox.work_dir.join("r02-restart-count.txt");
+    let job = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r02-restart")
+                .run_dir(&sandbox.work_dir)
+                .command(format!(
+                    "echo start >> {} && sleep 4 && echo finish >> {}",
+                    marker.display(),
+                    marker.display()
+                ))
+                .build(),
+        )
+        .await
+        .unwrap();
+
+    wait_for_job_state(&client, job.id, JobState::Running, Duration::from_secs(15)).await;
+    let original_runner_pid =
+        wait_for_runner_pid(&sandbox.data_dir(), job.id, Duration::from_secs(10)).await;
+    let original_daemon_pid = get_health(&sandbox.base_url()).await.unwrap().1["pid"]
+        .as_u64()
+        .unwrap() as u32;
+
+    let restart = sandbox.run_gflow(["gflowd", "restart"]);
+    restart.assert_success("gflowd restart");
+    let replacement = wait_for_pid_change(
+        &sandbox.base_url(),
+        original_daemon_pid,
+        Duration::from_secs(20),
+    )
+    .await;
+    assert_ne!(
+        replacement["pid"].as_u64(),
+        Some(original_daemon_pid as u64)
+    );
+
+    let recovered =
+        wait_for_job_state(&client, job.id, JobState::Finished, Duration::from_secs(20)).await;
+    assert_eq!(recovered.id, job.id);
+    assert_eq!(recovered.state, JobState::Finished);
+    assert_ne!(
+        find_job_runner_pid(&sandbox.data_dir(), job.id),
+        Some(original_runner_pid)
+    );
+
+    let marker_contents = std::fs::read_to_string(&marker).unwrap();
+    assert_eq!(
+        marker_contents
+            .lines()
+            .filter(|line| *line == "start")
+            .count(),
+        1
+    );
+    assert_eq!(
+        marker_contents
+            .lines()
+            .filter(|line| *line == "finish")
+            .count(),
+        1
+    );
+
+    let _ = sandbox.run_gflow(["gflowd", "stop"]);
+    sandbox.daemon_started = false;
+}
+
+/// A queued sibling must survive the same handoff and start only after the
+/// recovered running job releases the group concurrency slot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn normal_restart_preserves_pending_process_job() {
+    let Some(mut sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    sandbox.start_daemon();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    let group_id = uuid::Uuid::new_v4();
+    let first = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r02-queue")
+                .run_dir(&sandbox.work_dir)
+                .group_id_uuid(Some(group_id))
+                .max_concurrent(Some(1))
+                .command("sleep 3")
+                .build(),
+        )
+        .await
+        .unwrap();
+    let second = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r02-queue")
+                .run_dir(&sandbox.work_dir)
+                .group_id_uuid(Some(group_id))
+                .max_concurrent(Some(1))
+                .command("echo pending-recovered")
+                .build(),
+        )
+        .await
+        .unwrap();
+
+    wait_for_job_state(
+        &client,
+        first.id,
+        JobState::Running,
+        Duration::from_secs(15),
+    )
+    .await;
+    wait_for_job_state(
+        &client,
+        second.id,
+        JobState::Queued,
+        Duration::from_secs(15),
+    )
+    .await;
+    let original_daemon_pid = get_health(&sandbox.base_url()).await.unwrap().1["pid"]
+        .as_u64()
+        .unwrap() as u32;
+
+    let restart = sandbox.run_gflow(["gflowd", "restart"]);
+    restart.assert_success("gflowd restart with pending job");
+    wait_for_pid_change(
+        &sandbox.base_url(),
+        original_daemon_pid,
+        Duration::from_secs(20),
+    )
+    .await;
+
+    wait_for_job_state(
+        &client,
+        first.id,
+        JobState::Finished,
+        Duration::from_secs(20),
+    )
+    .await;
+    wait_for_job_state(
+        &client,
+        second.id,
+        JobState::Finished,
+        Duration::from_secs(20),
+    )
+    .await;
+    wait_for_log_contains(
+        &sandbox.log_path(second.id),
+        "pending-recovered",
+        Duration::from_secs(10),
+    )
+    .await;
+
+    let _ = sandbox.run_gflow(["gflowd", "stop"]);
+    sandbox.daemon_started = false;
 }
 
 /// Acceptance: cancelling a job reliably terminates the whole process tree
