@@ -11,7 +11,7 @@ pub async fn handle_restart(
     verbosity: Verbosity,
 ) -> Result<()> {
     if super::super::supervisor::supervisor_lock_held()? {
-        if let Some(pid) = super::lifecycle::direct_daemon_pid() {
+        if let Some(pid) = super::lifecycle::direct_daemon_pid()? {
             super::super::supervisor::request_restart(pid)?;
             println!("gflowd restart handoff requested from supervisor.");
             return Ok(());
@@ -27,7 +27,7 @@ pub async fn handle_restart(
         return super::up::handle_up(config_path, daemon_overrides, verbosity).await;
     }
 
-    if let Some(pid) = super::lifecycle::direct_daemon_pid() {
+    if let Some(pid) = super::lifecycle::direct_daemon_pid()? {
         return restart_direct(pid, config_path, daemon_overrides, verbosity).await;
     }
 
@@ -59,10 +59,10 @@ async fn restart_direct(
     }
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while super::lifecycle::daemon_lock_held() && tokio::time::Instant::now() < deadline {
+    while super::lifecycle::daemon_lock_held()? && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    if super::lifecycle::daemon_lock_held() {
+    if super::lifecycle::daemon_lock_held()? {
         return Err(anyhow!(
             "direct daemon PID {} did not exit after restart handoff; refusing replacement",
             pid

@@ -175,7 +175,7 @@ impl ManagedDaemon {
                 if lifecycle::process_identity_matches(identity) {
                     return Ok(None);
                 }
-                if lifecycle::daemon_lock_held() {
+                if lifecycle::daemon_lock_held()? {
                     bail!(
                         "adopted daemon PID {} identity changed while daemon lock remains held",
                         identity.pid
@@ -193,7 +193,7 @@ fn spawn_or_adopt_daemon(
     verbosity: Verbosity,
     expected_binding: &str,
 ) -> Result<ManagedDaemon> {
-    if lifecycle::daemon_lock_held() {
+    if lifecycle::daemon_lock_held()? {
         let Some(identity) = lifecycle::read_daemon_identity() else {
             bail!("daemon lock is held but its identity is unavailable; refusing recovery");
         };
@@ -361,7 +361,7 @@ pub async fn run(
             clear_stop_request()?;
             return Ok(());
         }
-        if lifecycle::daemon_lock_held() {
+        if lifecycle::daemon_lock_held()? {
             record(
                 "recovery_blocked",
                 Some(old_pid),
@@ -413,7 +413,7 @@ pub async fn run(
             clear_stop_request()?;
             return Ok(());
         }
-        if lifecycle::daemon_lock_held() {
+        if lifecycle::daemon_lock_held()? {
             record(
                 "recovery_blocked",
                 Some(old_pid),

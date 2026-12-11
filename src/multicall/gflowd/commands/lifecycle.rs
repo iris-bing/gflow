@@ -137,21 +137,22 @@ pub fn try_acquire_daemon_lock() -> Result<Option<File>> {
 }
 
 /// Whether a directly-hosted daemon currently holds the lock (i.e. is alive).
-fn lock_held_at(path: &Path) -> bool {
-    match try_acquire_lock_at(path) {
+fn lock_held_at(path: &Path) -> Result<bool> {
+    lock_held_from_probe(try_acquire_lock_at(path))
+}
+
+fn lock_held_from_probe(probe: Result<Option<File>>) -> Result<bool> {
+    Ok(match probe? {
         // We acquired it, so nobody was holding it. Drop to release.
-        Ok(Some(_)) => false,
-        Ok(None) => true,
-        Err(_) => false,
-    }
+        Some(_) => false,
+        None => true,
+    })
 }
 
 /// Whether a directly-hosted daemon currently holds the daemon lock.
-pub fn daemon_lock_held() -> bool {
-    match daemon_lock_path() {
-        Ok(path) => lock_held_at(&path),
-        Err(_) => false,
-    }
+pub fn daemon_lock_held() -> Result<bool> {
+    let path = daemon_lock_path()?;
+    lock_held_at(&path)
 }
 
 fn read_identity_at(path: &Path) -> Option<DaemonIdentity> {
@@ -247,11 +248,11 @@ pub fn remove_daemon_lock() {
 /// at that PID is considered a running daemon. A stale lock (leftover from a
 /// crash) has its lock auto-released, so it is cleaned up and reported as
 /// "not running".
-pub fn direct_daemon_pid() -> Option<u32> {
-    if daemon_lock_held() {
+pub fn direct_daemon_pid() -> Result<Option<u32>> {
+    if daemon_lock_held()? {
         if let Some(identity) = read_daemon_identity() {
             if process_identity_matches(&identity) {
-                return Some(identity.pid);
+                return Ok(Some(identity.pid));
             }
         }
         // Lock is held but the identity does not match: this is not our
@@ -260,7 +261,7 @@ pub fn direct_daemon_pid() -> Option<u32> {
         // No daemon holds the lock (crashed): clean up the stale lock file.
         remove_daemon_lock();
     }
-    None
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -278,11 +279,14 @@ mod tests {
 
         // Nothing holds it -> we can acquire.
         let file = try_acquire_lock_at(&path).unwrap().expect("lock free");
-        assert!(lock_held_at(&path), "lock should be held while file open");
+        assert!(
+            lock_held_at(&path).unwrap(),
+            "lock should be held while file open"
+        );
 
         // Dropping the fd releases flock even though the file still exists.
         drop(file);
-        assert!(!lock_held_at(&path), "lock released after drop");
+        assert!(!lock_held_at(&path).unwrap(), "lock released after drop");
     }
 
     #[test]
@@ -295,7 +299,7 @@ mod tests {
         // stale artifact, but liveness must report "not running".
         let _held = try_acquire_lock_at(&path).unwrap().expect("lock free");
         drop(_held);
-        assert!(!lock_held_at(&path));
+        assert!(!lock_held_at(&path).unwrap());
         // A stale lock file is still present but yields no identity issue.
         assert!(path.exists());
     }
@@ -308,7 +312,7 @@ mod tests {
         // Write a stale lock body with no lock held (simulating a leftover
         // from a crashed daemon after the fd closed).
         std::fs::write(&path, "{\"pid\":999999,\"pgid\":-1}").unwrap();
-        assert!(!lock_held_at(&path));
+        assert!(!lock_held_at(&path).unwrap());
 
         // direct_daemon_pid end-to-end uses the real runtime dir, so exercise
         // the identity/cleanup path here directly.
@@ -362,5 +366,12 @@ mod tests {
         let different = instance_binding(None, Some("1"), Some("sequential"), Some(10)).unwrap();
         assert_eq!(first, same);
         assert_ne!(first, different);
+    }
+
+    #[test]
+    fn lock_query_error_is_not_treated_as_unlocked() {
+        let error = anyhow::anyhow!("permission denied while probing lock");
+        let result = lock_held_from_probe(Err(error));
+        assert!(result.is_err(), "unknown lock state must remain an error");
     }
 }

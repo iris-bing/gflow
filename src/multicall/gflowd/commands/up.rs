@@ -154,7 +154,7 @@ async fn existing_daemon_state(
     config_path: &Option<std::path::PathBuf>,
 ) -> Result<ExistingDaemonState> {
     // Direct (flock/pidfile) mode first.
-    if super::lifecycle::direct_daemon_pid().is_some() {
+    if super::lifecycle::direct_daemon_pid()?.is_some() {
         let client = gflow::create_client_or_default(config_path)?;
         return Ok(match client.get_health().await {
             Ok(status) if status.is_success() => ExistingDaemonState::Healthy,

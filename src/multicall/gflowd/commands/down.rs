@@ -4,7 +4,7 @@ use tmux_interface::{KillSession, Tmux};
 
 pub async fn handle_down() -> Result<()> {
     if super::super::supervisor::supervisor_lock_held()? {
-        let pid = super::lifecycle::direct_daemon_pid();
+        let pid = super::lifecycle::direct_daemon_pid()?;
         super::super::supervisor::request_stop(pid)?;
         println!("gflowd stop requested from supervisor.");
         return Ok(());
@@ -19,7 +19,7 @@ pub async fn handle_down() -> Result<()> {
     }
 
     // Direct (flock/pidfile) mode first.
-    if let Some(pid) = super::lifecycle::direct_daemon_pid() {
+    if let Some(pid) = super::lifecycle::direct_daemon_pid()? {
         // Re-verify identity immediately before signalling so a PID that was
         // recycled to an unrelated process since the liveness probe is never
         // signalled (flock auto-released on crash; identity check on reuse).
