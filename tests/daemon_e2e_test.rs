@@ -433,6 +433,38 @@ impl TestSandbox {
         self.daemon_child = Some(child);
     }
 
+    async fn crash_daemon(&mut self) {
+        let pid = self
+            .daemon_child
+            .as_ref()
+            .expect("direct daemon child")
+            .id();
+        assert!(process_running(pid), "test daemon {pid} must be running");
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGKILL);
+        }
+        wait_for_health_unreachable(&self.base_url(), Duration::from_secs(10)).await;
+
+        let mut child = self.daemon_child.take().expect("direct daemon child");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "SIGKILLed daemon {pid} did not exit"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        self.daemon_started = false;
+    }
+
+    fn restart_after_crash(&mut self) {
+        self.start_daemon_direct();
+        self.daemon_started = true;
+    }
+
     fn stop_daemon(&mut self) {
         if !self.daemon_started {
             return;
@@ -1438,6 +1470,278 @@ async fn process_executor_re_adopts_after_daemon_handoff() {
     )
     .await;
 
+    sandbox.stop_daemon();
+}
+
+/// An unexpected daemon SIGKILL must leave the detached runner alive for a
+/// manually started replacement daemon to re-adopt under the same Job ID.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_executor_recovers_running_job_after_daemon_sigkill() {
+    let Some(mut sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    sandbox.start_daemon();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    let marker = sandbox.work_dir.join("r03-running-markers.txt");
+    let job = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r03-running")
+                .run_dir(&sandbox.work_dir)
+                .command(format!(
+                    "echo start >> {} && sleep 3 && echo finish >> {}",
+                    marker.display(),
+                    marker.display()
+                ))
+                .build(),
+        )
+        .await
+        .unwrap();
+    wait_for_job_state(&client, job.id, JobState::Running, Duration::from_secs(15)).await;
+    let runner_pid =
+        wait_for_runner_pid(&sandbox.data_dir(), job.id, Duration::from_secs(10)).await;
+
+    sandbox.crash_daemon().await;
+    assert!(
+        process_running(runner_pid),
+        "runner must outlive daemon SIGKILL"
+    );
+    sandbox.restart_after_crash();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+
+    let recovered =
+        wait_for_job_state(&client, job.id, JobState::Finished, Duration::from_secs(20)).await;
+    assert_eq!(recovered.id, job.id);
+    let contents = std::fs::read_to_string(&marker).unwrap();
+    assert_eq!(contents.lines().filter(|line| *line == "start").count(), 1);
+    assert_eq!(contents.lines().filter(|line| *line == "finish").count(), 1);
+
+    sandbox.stop_daemon();
+}
+
+/// A successful runner result written while the daemon is offline must be
+/// finalized after replacement startup without executing the payload again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_executor_recovers_offline_success_after_daemon_sigkill() {
+    let Some(mut sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    sandbox.start_daemon();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    let marker = sandbox.work_dir.join("r03-offline-success.txt");
+    let job = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r03-offline-success")
+                .run_dir(&sandbox.work_dir)
+                .command(format!(
+                    "echo start >> {} && sleep 1 && echo finish >> {}",
+                    marker.display(),
+                    marker.display()
+                ))
+                .build(),
+        )
+        .await
+        .unwrap();
+    wait_for_job_state(&client, job.id, JobState::Running, Duration::from_secs(15)).await;
+    sandbox.crash_daemon().await;
+
+    let result_path = sandbox
+        .data_dir()
+        .join("runners")
+        .join(format!("{}.result.json", job.id));
+    let result_deadline = Instant::now() + Duration::from_secs(20);
+    while !result_path.exists() {
+        assert!(
+            Instant::now() < result_deadline,
+            "offline success result missing"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let result = std::fs::read_to_string(&result_path).unwrap();
+    assert!(
+        result.contains("\"exit_code\":0"),
+        "unexpected result: {result}"
+    );
+
+    sandbox.restart_after_crash();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    wait_for_job_state(&client, job.id, JobState::Finished, Duration::from_secs(15)).await;
+    let contents = std::fs::read_to_string(&marker).unwrap();
+    assert_eq!(contents.lines().filter(|line| *line == "start").count(), 1);
+    sandbox.stop_daemon();
+}
+
+/// A non-zero durable result must recover as Failed with its real exit code,
+/// never as a successful or re-submitted job.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_executor_recovers_offline_failure_exit_code_after_daemon_sigkill() {
+    let Some(mut sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    sandbox.start_daemon();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    let marker = sandbox.work_dir.join("r03-offline-failure.txt");
+    let job = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r03-offline-failure")
+                .run_dir(&sandbox.work_dir)
+                .command(format!(
+                    "echo start >> {} && sleep 1 && exit 7",
+                    marker.display()
+                ))
+                .build(),
+        )
+        .await
+        .unwrap();
+    wait_for_job_state(&client, job.id, JobState::Running, Duration::from_secs(15)).await;
+    sandbox.crash_daemon().await;
+
+    let result_path = sandbox
+        .data_dir()
+        .join("runners")
+        .join(format!("{}.result.json", job.id));
+    let result_deadline = Instant::now() + Duration::from_secs(10);
+    while !result_path.exists() {
+        assert!(
+            Instant::now() < result_deadline,
+            "offline failure result missing"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let result = std::fs::read_to_string(&result_path).unwrap();
+    assert!(
+        result.contains("\"exit_code\":7"),
+        "unexpected result: {result}"
+    );
+
+    sandbox.restart_after_crash();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    wait_for_job_state(&client, job.id, JobState::Failed, Duration::from_secs(15)).await;
+    let contents = std::fs::read_to_string(&marker).unwrap();
+    assert_eq!(contents.lines().filter(|line| *line == "start").count(), 1);
+    sandbox.stop_daemon();
+}
+
+/// A queued job must remain queued until the adopted runner releases the
+/// group-concurrency slot after daemon crash recovery.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_executor_recovers_pending_queue_after_daemon_sigkill() {
+    let Some(mut sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    sandbox.start_daemon();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    let group_id = uuid::Uuid::new_v4();
+    let marker = sandbox.work_dir.join("r03-pending-marker.txt");
+    let first = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r03-pending")
+                .run_dir(&sandbox.work_dir)
+                .group_id_uuid(Some(group_id))
+                .max_concurrent(Some(1))
+                .command("sleep 8")
+                .build(),
+        )
+        .await
+        .unwrap();
+    let second = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r03-pending")
+                .run_dir(&sandbox.work_dir)
+                .group_id_uuid(Some(group_id))
+                .max_concurrent(Some(1))
+                .command(format!("echo second >> {}", marker.display()))
+                .build(),
+        )
+        .await
+        .unwrap();
+    wait_for_job_state(
+        &client,
+        first.id,
+        JobState::Running,
+        Duration::from_secs(15),
+    )
+    .await;
+    wait_for_job_state(
+        &client,
+        second.id,
+        JobState::Queued,
+        Duration::from_secs(15),
+    )
+    .await;
+
+    sandbox.crash_daemon().await;
+    sandbox.restart_after_crash();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let queued_after_recovery = client.get_job(second.id).await.unwrap().unwrap();
+    assert_eq!(queued_after_recovery.state, JobState::Queued);
+    assert!(
+        !marker.exists(),
+        "queued job started before adopted job finished"
+    );
+
+    wait_for_job_state(
+        &client,
+        first.id,
+        JobState::Finished,
+        Duration::from_secs(15),
+    )
+    .await;
+    wait_for_job_state(
+        &client,
+        second.id,
+        JobState::Finished,
+        Duration::from_secs(15),
+    )
+    .await;
+    assert_eq!(std::fs::read_to_string(&marker).unwrap().lines().count(), 1);
+    sandbox.stop_daemon();
+}
+
+/// Two bounded crash/restart cycles must remain idempotent for one payload.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_executor_recovers_after_two_bounded_daemon_sigkills() {
+    let Some(mut sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    sandbox.start_daemon();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    let marker = sandbox.work_dir.join("r03-repeated-marker.txt");
+    let job = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r03-repeated")
+                .run_dir(&sandbox.work_dir)
+                .command(format!(
+                    "echo start >> {} && sleep 5 && echo finish >> {}",
+                    marker.display(),
+                    marker.display()
+                ))
+                .build(),
+        )
+        .await
+        .unwrap();
+    wait_for_job_state(&client, job.id, JobState::Running, Duration::from_secs(15)).await;
+    for _ in 0..2 {
+        sandbox.crash_daemon().await;
+        sandbox.restart_after_crash();
+        wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+        wait_for_job_state(&client, job.id, JobState::Running, Duration::from_secs(5)).await;
+    }
+    wait_for_job_state(&client, job.id, JobState::Finished, Duration::from_secs(15)).await;
+    let contents = std::fs::read_to_string(&marker).unwrap();
+    assert_eq!(contents.lines().filter(|line| *line == "start").count(), 1);
+    assert_eq!(contents.lines().filter(|line| *line == "finish").count(), 1);
     sandbox.stop_daemon();
 }
 
