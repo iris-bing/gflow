@@ -264,11 +264,8 @@ impl SchedulerRuntime {
         let finished = self.scheduler.finish_job(job_id).is_some();
         if finished {
             self.mark_dirty();
-            // Fetch the job *after* the transition so the executor sees the
-            // terminal state (tmux: auto-close the session on Finished).
-            if let Some(job) = self.scheduler.get_job(job_id) {
-                self.executor.cleanup(&job);
-            }
+            self.cleanup_after_persisted_terminal_transition(job_id)
+                .await;
         }
         finished
     }
@@ -276,9 +273,8 @@ impl SchedulerRuntime {
     pub async fn fail_job(&mut self, job_id: u32) -> Option<Option<u32>> {
         let result = self.finalize_job_with_retry(job_id, JobState::Failed).await;
         if result.is_some() {
-            if let Some(job) = self.scheduler.get_job(job_id) {
-                self.executor.cleanup(&job);
-            }
+            self.cleanup_after_persisted_terminal_transition(job_id)
+                .await;
         }
         result
     }
@@ -287,9 +283,8 @@ impl SchedulerRuntime {
         let result = self.scheduler.fail_job(job_id);
         if result {
             self.mark_dirty();
-            if let Some(job) = self.scheduler.get_job(job_id) {
-                self.executor.cleanup(&job);
-            }
+            self.cleanup_after_persisted_terminal_transition(job_id)
+                .await;
         }
         result
     }
@@ -299,9 +294,8 @@ impl SchedulerRuntime {
             .finalize_job_with_retry(job_id, JobState::Timeout)
             .await;
         if result.is_some() {
-            if let Some(job) = self.scheduler.get_job(job_id) {
-                self.executor.cleanup(&job);
-            }
+            self.cleanup_after_persisted_terminal_transition(job_id)
+                .await;
         }
         result
     }
@@ -324,13 +318,34 @@ impl SchedulerRuntime {
                 // Wait a moment for graceful shutdown, then run executor
                 // cleanup (tmux: stop pipe-pane; process: no-op).
                 tokio::time::sleep(Duration::from_millis(500)).await;
-                if let Some(job) = job {
-                    self.executor.cleanup(&job);
-                }
+                self.cleanup_after_persisted_terminal_transition(job_id)
+                    .await;
             }
             true
         } else {
             false
+        }
+    }
+
+    /// Persist the terminal scheduler state before deleting runner evidence.
+    /// If persistence is unavailable, leave evidence intact so a replacement
+    /// daemon can reconcile the completed execution instead of guessing.
+    async fn cleanup_after_persisted_terminal_transition(&mut self, job_id: u32) {
+        if !self.save_state().await {
+            tracing::error!(
+                job_id,
+                "Keeping runner evidence because terminal state persistence failed"
+            );
+            return;
+        }
+        if self.state_writable || self.journal_writable {
+            self.dirty = false;
+        }
+
+        // Fetch the job *after* the transition so the executor sees the
+        // terminal state (tmux: auto-close the session on Finished).
+        if let Some(job) = self.scheduler.get_job(job_id) {
+            self.executor.cleanup(&job);
         }
     }
 

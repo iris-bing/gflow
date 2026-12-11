@@ -2,10 +2,9 @@ use super::*;
 
 impl SchedulerRuntime {
     /// Save scheduler state to disk asynchronously
-    pub async fn save_state(&mut self) {
+    pub async fn save_state(&mut self) -> bool {
         if !self.state_writable {
-            self.append_journal_snapshot().await;
-            return;
+            return self.append_journal_snapshot().await;
         }
 
         let state_dir = self
@@ -36,9 +35,11 @@ impl SchedulerRuntime {
                         self.journal_applied = false;
                     }
                 }
+                true
             }
             Err(e) => {
                 tracing::error!("Failed to save scheduler state: {}", e);
+                false
             }
         }
     }
@@ -54,13 +55,10 @@ impl SchedulerRuntime {
         }
     }
 
-    /// Save state only if dirty flag is set, then clear flag
+    /// Save state only if dirty flag is set, then clear flag after success.
     pub async fn save_state_if_dirty(&mut self) {
-        if self.dirty {
-            self.save_state().await;
-            if self.state_writable || self.journal_writable {
-                self.dirty = false;
-            }
+        if self.dirty && self.save_state().await && (self.state_writable || self.journal_writable) {
+            self.dirty = false;
         }
     }
 
@@ -235,12 +233,12 @@ impl SchedulerRuntime {
         self.scheduler.refresh_available_memory();
     }
 
-    async fn append_journal_snapshot(&mut self) {
+    async fn append_journal_snapshot(&mut self) -> bool {
         if !self.journal_writable {
             tracing::error!(
                 "Refusing to persist state: state.json is not writable and journal is not writable"
             );
-            return;
+            return false;
         }
 
         if let Some(parent) = self.journal_path.parent() {
@@ -252,7 +250,7 @@ impl SchedulerRuntime {
                 );
                 self.journal_writable = false;
                 self.journal_error = Some(format!("Failed to create journal dir: {e}"));
-                return;
+                return false;
             }
         }
 
@@ -303,7 +301,7 @@ impl SchedulerRuntime {
             Ok(s) => s,
             Err(e) => {
                 tracing::error!("Failed to serialize journal entry: {}", e);
-                return;
+                return false;
             }
         };
 
@@ -319,7 +317,7 @@ impl SchedulerRuntime {
                         tmp_path.display(),
                         e
                     );
-                    return;
+                    return false;
                 }
 
                 if let Err(e) = file.sync_all().await {
@@ -343,6 +341,7 @@ impl SchedulerRuntime {
                         self.journal_writable = false;
                         self.journal_error =
                             Some(format!("Failed to finalize journal snapshot: {e2}"));
+                        return false;
                     }
                 }
             }
@@ -354,8 +353,10 @@ impl SchedulerRuntime {
                 );
                 self.journal_writable = false;
                 self.journal_error = Some(format!("Failed to create journal temp file: {e}"));
+                return false;
             }
         };
+        true
     }
 }
 

@@ -3,6 +3,10 @@ use super::*;
 use gflow::core::executor::Executor;
 use gflow::core::info::IgnoredGpuProcess;
 use gflow::core::job::{GpuSharingMode, Job, JobState};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 struct NoopExecutor;
 
@@ -14,6 +18,20 @@ impl Executor for NoopExecutor {
 
 struct CompletedExecutor {
     result: ExecutionResult,
+}
+
+struct CleanupTrackingExecutor {
+    cleaned: Arc<AtomicBool>,
+}
+
+impl Executor for CleanupTrackingExecutor {
+    fn execute(&self, _job: &Job) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn cleanup(&self, _job: &Job) {
+        self.cleaned.store(true, Ordering::SeqCst);
+    }
 }
 
 impl Executor for CompletedExecutor {
@@ -74,6 +92,38 @@ async fn recovers_finished_running_job_from_executor_result() {
     assert_eq!(outcomes[0].job_id, job_id);
     assert_eq!(outcomes[0].final_state, JobState::Finished);
     assert_eq!(runtime.get_job(job_id).unwrap().state, JobState::Finished);
+}
+
+#[tokio::test]
+async fn terminal_cleanup_waits_for_durable_persistence() {
+    let dir = tempfile::tempdir().unwrap();
+    let cleaned = Arc::new(AtomicBool::new(false));
+    let mut runtime = SchedulerRuntime::with_state_path(
+        Box::new(CleanupTrackingExecutor {
+            cleaned: Arc::clone(&cleaned),
+        }),
+        dir.path().to_path_buf(),
+        None,
+        gflow::core::gpu_allocation::GpuAllocationStrategy::Sequential,
+        gflow::config::ProjectsConfig::default(),
+        gflow::config::FairShareConfig::default(),
+    )
+    .unwrap();
+
+    let job = Job::builder()
+        .command("echo persistence-order")
+        .submitted_by("persistence-test")
+        .build();
+    let (job_id, _, _) = runtime.submit_job(job).await.unwrap();
+    runtime.scheduler.prepare_jobs_for_execution();
+
+    // Model a state/journal outage after the job has entered Running. The
+    // terminal transition must retain runner evidence so recovery can still
+    // reconcile the job after a daemon crash.
+    runtime.state_writable = false;
+    runtime.journal_writable = false;
+    assert!(runtime.finish_job(job_id).await);
+    assert!(!cleaned.load(Ordering::SeqCst));
 }
 
 #[test]
