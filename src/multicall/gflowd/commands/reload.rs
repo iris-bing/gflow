@@ -227,7 +227,7 @@ pub async fn handle_reload(
 async fn get_daemon_pid() -> Result<u32> {
     // Direct mode: reload is tmux-based, so it cannot hot-swap a
     // directly-hosted daemon. Point the user at `gflowd restart` instead.
-    if let Some(pid) = super::lifecycle::direct_daemon_pid() {
+    if let Some(pid) = super::lifecycle::direct_daemon_pid()? {
         return Err(anyhow!(
             "gflowd was started without tmux (direct mode, PID {}); `gflowd reload` requires tmux. Use `gflowd restart` instead.",
             pid

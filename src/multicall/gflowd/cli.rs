@@ -61,6 +61,20 @@ pub struct ServiceArgs {
     pub daemon_overrides: DaemonOverrideArgs,
 }
 
+#[derive(Debug, Clone, Args)]
+pub struct SupervisorArgs {
+    /// Maximum number of replacement daemons after the initial start.
+    #[arg(long, default_value_t = super::supervisor::DEFAULT_MAX_RESTARTS)]
+    pub max_restarts: u32,
+
+    /// Delay between a failed daemon and its replacement.
+    #[arg(long, default_value_t = super::supervisor::DEFAULT_RESTART_DELAY_SECS)]
+    pub restart_delay_secs: u64,
+
+    #[command(flatten)]
+    pub daemon_overrides: DaemonOverrideArgs,
+}
+
 #[derive(Debug, Clone, Parser)]
 pub enum ServiceAction {
     /// Install the gflowd systemd user service and enable it
@@ -117,6 +131,8 @@ pub enum Commands {
         #[command(subcommand)]
         action: ServiceAction,
     },
+    /// Run a bounded direct-daemon supervisor (CPU/GPU state remains in gflowd)
+    Supervise(SupervisorArgs),
     /// Generate shell completion scripts
     Completion {
         /// The shell to generate completions for

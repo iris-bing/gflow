@@ -121,8 +121,8 @@ fn start_daemon_direct(options: &super::DaemonStartOptions<'_>) -> Result<()> {
     // child bails if another direct daemon already holds the lock).
     let mut acquired = false;
     for _ in 0..30 {
-        if let Some(identity) = super::lifecycle::read_daemon_identity() {
-            if identity.pid == pid && super::lifecycle::process_identity_matches(&identity) {
+        if let Some(identity) = super::lifecycle::read_daemon_identity()? {
+            if identity.pid == pid && super::lifecycle::process_identity_matches(&identity)? {
                 acquired = true;
                 break;
             }
@@ -154,7 +154,7 @@ async fn existing_daemon_state(
     config_path: &Option<std::path::PathBuf>,
 ) -> Result<ExistingDaemonState> {
     // Direct (flock/pidfile) mode first.
-    if super::lifecycle::direct_daemon_pid().is_some() {
+    if super::lifecycle::direct_daemon_pid()?.is_some() {
         let client = gflow::create_client_or_default(config_path)?;
         return Ok(match client.get_health().await {
             Ok(status) if status.is_success() => ExistingDaemonState::Healthy,

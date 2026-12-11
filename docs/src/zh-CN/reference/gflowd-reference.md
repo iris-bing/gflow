@@ -93,13 +93,15 @@ gflowd reload [--gpus <indices>] [--gpu-allocation-strategy <strategy>] [--gpu-p
 
 ### `gflowd restart`
 
-先停止，再重新启动守护进程。
+通过维护交接重新启动守护进程，并保留可重新关联的运行中作业。
 
 ```bash
 gflowd restart [--gpus <indices>] [--gpu-allocation-strategy <strategy>] [--gpu-poll-interval-secs <seconds>]
 ```
 
-适合可以接受完整重启的场景。
+适合日常维护；运行中作业不会因为 direct/tmux 托管 daemon 的交接而被主动终止。
+如果使用已安装的 systemd user service，当前仍采用服务的 stop/start 语义，不能据此
+宣称运行中作业恢复。
 
 ### `gflowd status`
 
@@ -162,6 +164,8 @@ gflowd completion fish
 - `--gpu-allocation-strategy` 可选 `sequential` 或 `random`。
 - `--gpu-poll-interval-secs` 控制检测非 gflow GPU 占用变化的速度。
 - `start`、`reload`、`restart` 三个子命令都支持相同的 GPU 相关覆盖参数。
+- `restart` 的 direct/tmux 路径使用与 `reload` 相同的 SIGUSR2 runner handoff；显式
+  `stop` 仍会终止由 daemon 管理的运行中作业。
 - 在直接进程托管模式（无 systemd、无 tmux）下，daemon 会在运行时目录对
   `gflowd.lock` 持有排他 `flock`。该锁既是互斥信号（重复 `up` 会被拒绝），
   也是崩溃安全的存活信号：daemon 退出时锁会自动释放，因此 `status` 不会误报

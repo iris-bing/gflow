@@ -3,6 +3,12 @@ use std::time::Duration;
 use tmux_interface::{KillSession, Tmux};
 
 pub async fn handle_down() -> Result<()> {
+    if super::super::supervisor::supervisor_lock_held()? {
+        let pid = super::lifecycle::direct_daemon_pid()?;
+        super::super::supervisor::request_stop(pid)?;
+        println!("gflowd stop requested from supervisor.");
+        return Ok(());
+    }
     // systemd user service takes priority when installed and active.
     if super::systemd::unit_installed().unwrap_or(false)
         && super::systemd::is_active().unwrap_or(false)
@@ -13,14 +19,15 @@ pub async fn handle_down() -> Result<()> {
     }
 
     // Direct (flock/pidfile) mode first.
-    if let Some(pid) = super::lifecycle::direct_daemon_pid() {
+    if let Some(pid) = super::lifecycle::direct_daemon_pid()? {
         // Re-verify identity immediately before signalling so a PID that was
         // recycled to an unrelated process since the liveness probe is never
         // signalled (flock auto-released on crash; identity check on reuse).
-        if !super::lifecycle::verify_before_signal(pid) {
-            super::lifecycle::remove_daemon_lock();
-            println!("gflowd is not running (stale lock cleaned up).");
-            return Ok(());
+        if !super::lifecycle::verify_before_signal(pid)? {
+            anyhow::bail!(
+                "refusing to stop daemon PID {}: identity no longer matches while lock is held",
+                pid
+            );
         }
         unsafe {
             libc::kill(pid as libc::pid_t, libc::SIGTERM);
@@ -44,7 +51,13 @@ pub async fn handle_down() -> Result<()> {
                 libc::kill(pid as libc::pid_t, libc::SIGKILL);
             }
         }
-        super::lifecycle::remove_daemon_lock();
+        if super::lifecycle::daemon_lock_held()? {
+            anyhow::bail!(
+                "daemon PID {} stopped signaling but its lock remains held",
+                pid
+            );
+        }
+        super::lifecycle::remove_daemon_lock()?;
         println!("gflowd stopped.");
         return Ok(());
     }

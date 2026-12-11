@@ -58,7 +58,7 @@ pub async fn handle_status(config_path: &Option<std::path::PathBuf>) -> Result<(
     }
 
     // Direct (flock/pidfile) mode first.
-    if let Some(pid) = super::lifecycle::direct_daemon_pid() {
+    if let Some(pid) = super::lifecycle::direct_daemon_pid()? {
         let client = gflow::create_client_or_default(config_path)?;
 
         match client.get_health().await {

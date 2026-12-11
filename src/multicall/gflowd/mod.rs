@@ -9,6 +9,7 @@ mod executor;
 mod scheduler_runtime;
 mod server;
 mod state_saver;
+mod supervisor;
 mod webhooks;
 
 pub async fn run(argv: Vec<OsString>) -> anyhow::Result<()> {
@@ -53,40 +54,6 @@ pub async fn run(argv: Vec<OsString>) -> anyhow::Result<()> {
         return commands::handle_commands(&gflowd.config, gflowd.verbosity, command).await;
     }
 
-    // When directly hosted (no tmux/systemd), take an exclusive flock on the
-    // daemon lock file and keep it for the whole daemon lifetime. This both
-    // guarantees mutual exclusion (a second `gflowd up` cannot start a
-    // duplicate) and provides a crash-safe liveness signal. The lock file
-    // body carries the daemon identity so `down`/`restart` can refuse to
-    // signal a recycled PID.
-    let _direct_lock = if gflowd.direct_internal {
-        match commands::lifecycle::try_acquire_daemon_lock()? {
-            Some(mut file) => {
-                let pid = std::process::id() as u32;
-                let identity = commands::lifecycle::DaemonIdentity {
-                    pid,
-                    pgid: unsafe { libc::getpgid(pid as libc::pid_t) },
-                    start_time: commands::lifecycle::process_start_time(pid),
-                };
-                commands::lifecycle::write_daemon_identity(&mut file, &identity)?;
-                tracing::info!(
-                    pid,
-                    pgid = identity.pgid,
-                    "direct daemon acquired flock lock"
-                );
-                Some(file)
-            }
-            None => {
-                anyhow::bail!(
-                    "another gflowd instance is already running (direct mode); \
-                     refusing to start a duplicate. Use `gflowd status` or `gflowd down` first."
-                );
-            }
-        }
-    } else {
-        None
-    };
-
     let mut config = gflow::config::load_config(gflowd.config.as_ref())?;
 
     // CLI flag overrides config file
@@ -108,6 +75,46 @@ pub async fn run(argv: Vec<OsString>) -> anyhow::Result<()> {
         }
         config.daemon.gpu_poll_interval_secs = gpu_poll_interval_secs;
     }
+
+    // When directly hosted (no tmux/systemd), take an exclusive flock on the
+    // daemon lock file and keep it for the whole daemon lifetime. This both
+    // guarantees mutual exclusion (a second `gflowd up` cannot start a
+    // duplicate) and provides a crash-safe liveness signal. The lock file
+    // body carries the daemon identity so `down`/`restart` can refuse to
+    // signal a recycled PID.
+    let _direct_lock = if gflowd.direct_internal {
+        match commands::lifecycle::try_acquire_daemon_lock()? {
+            Some(mut file) => {
+                let pid = std::process::id() as u32;
+                let identity = commands::lifecycle::DaemonIdentity {
+                    pid,
+                    pgid: unsafe { libc::getpgid(pid as libc::pid_t) },
+                    start_time: commands::lifecycle::process_start_time(pid),
+                    instance_binding: Some(commands::lifecycle::instance_binding(
+                        gflowd.config.as_deref(),
+                        gflowd.gpus_internal.as_deref(),
+                        gflowd.gpu_allocation_strategy_internal.as_deref(),
+                        gflowd.gpu_poll_interval_secs_internal,
+                    )?),
+                };
+                commands::lifecycle::write_daemon_identity(&mut file, &identity)?;
+                tracing::info!(
+                    pid,
+                    pgid = identity.pgid,
+                    "direct daemon acquired flock lock"
+                );
+                Some(file)
+            }
+            None => {
+                anyhow::bail!(
+                    "another gflowd instance is already running (direct mode); \
+                     refusing to start a duplicate. Use `gflowd status` or `gflowd down` first."
+                );
+            }
+        }
+    } else {
+        None
+    };
 
     server::run(config).await
 }
