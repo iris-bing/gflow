@@ -3,6 +3,7 @@
 Date: 2026-12-10  
 Baseline: `v0.4.19-research.0` (`e3a5e2757e5d1f83a54203c1756d4aea2f5397a4`)  
 Branch: `fix/r01-job-lifecycle-reconciliation`
+Implementation commit: `69e8d71` (`fix: preserve jobs across normal daemon restart`)
 
 ## Executive Summary
 
