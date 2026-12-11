@@ -1,7 +1,11 @@
 use super::*;
 
 /// Compute PIDs NVML reports on one GPU, or why the query failed.
-type GpuProcessObservation = (GpuUuid, Result<Vec<u32>, String>);
+struct GpuProcessObservation {
+    index: u32,
+    uuid: GpuUuid,
+    processes: Result<Vec<u32>, String>,
+}
 
 struct GpuObservationSnapshot {
     observations: Vec<GpuProcessObservation>,
@@ -37,10 +41,11 @@ impl SchedulerRuntime {
                     })
                 }
                 GpuObservationFailure::ProcessQuery => Some(GpuObservationSnapshot {
-                    observations: vec![(
-                        "test-gpu".into(),
-                        Err("injected process query failure".into()),
-                    )],
+                    observations: vec![GpuProcessObservation {
+                        index: 0,
+                        uuid: "test-gpu".into(),
+                        processes: Err("injected process query failure".into()),
+                    }],
                     complete: false,
                 }),
             };
@@ -51,7 +56,31 @@ impl SchedulerRuntime {
             return Some(GpuObservationSnapshot {
                 observations: fake
                     .iter()
-                    .map(|(uuid, pids)| (uuid.clone(), Ok(pids.clone())))
+                    .map(|(uuid, pids)| GpuProcessObservation {
+                        index: self
+                            .scheduler
+                            .gpu_slots
+                            .get(uuid)
+                            .map(|slot| slot.index)
+                            .unwrap_or_default(),
+                        uuid: uuid.clone(),
+                        processes: Ok(pids.clone()),
+                    })
+                    .collect(),
+                complete: true,
+            });
+        }
+
+        #[cfg(test)]
+        if let Some(fake) = &self.fake_gpu_inventory {
+            return Some(GpuObservationSnapshot {
+                observations: fake
+                    .iter()
+                    .map(|(index, uuid, pids)| GpuProcessObservation {
+                        index: *index,
+                        uuid: uuid.clone(),
+                        processes: Ok(pids.clone()),
+                    })
                     .collect(),
                 complete: true,
             });
@@ -86,7 +115,11 @@ impl SchedulerRuntime {
             if processes.is_err() {
                 complete = false;
             }
-            observations.push((uuid, processes));
+            observations.push(GpuProcessObservation {
+                index: i,
+                uuid,
+                processes,
+            });
         }
         Some(GpuObservationSnapshot {
             observations,
@@ -113,6 +146,24 @@ impl SchedulerRuntime {
             return;
         }
         let observations = snapshot.observations;
+
+        let managed_uuids: HashSet<_> = self.scheduler.gpu_slots.keys().cloned().collect();
+        let mut observed_managed_uuids = HashSet::new();
+        let identity_is_trustworthy = observations.iter().all(|observation| {
+            let Some(slot) = self.scheduler.gpu_slots.get(&observation.uuid) else {
+                return true;
+            };
+            slot.index == observation.index
+                && observed_managed_uuids.insert(observation.uuid.clone())
+        }) && observed_managed_uuids == managed_uuids;
+        if !identity_is_trustworthy {
+            tracing::warn!("NVML GPU observation does not match managed GPU identities; blocking new GPU scheduling");
+            for slot in self.scheduler.gpu_slots_mut().values_mut() {
+                slot.available = false;
+                slot.reason = Some("nvml_gpu_identity_changed".to_string());
+            }
+            return;
+        }
 
         let mut running_shared_gpu_indices = HashSet::new();
         let mut running_exclusive_gpu_indices = HashSet::new();
@@ -143,7 +194,10 @@ impl SchedulerRuntime {
 
         let ignored_snapshot = self.ignored_gpu_processes.clone();
         let mut active_ignored = ignored_snapshot.clone();
-        for (uuid, processes) in observations {
+        for observation in observations {
+            let GpuProcessObservation {
+                uuid, processes, ..
+            } = observation;
             let Some(slot) = self.scheduler.gpu_slots_mut().get_mut(&uuid) else {
                 continue;
             };
@@ -210,12 +264,8 @@ impl SchedulerRuntime {
                         error = %error,
                         "Failed to inspect running GPU processes; keeping scheduler conservative"
                     );
-                    slot.available = occupied_by_shared;
-                    slot.reason = if occupied_by_exclusive || occupied_by_shared {
-                        None
-                    } else {
-                        Some("nvml_query_failed".to_string())
-                    };
+                    slot.available = false;
+                    slot.reason = Some("nvml_query_failed".to_string());
                 }
             }
         }

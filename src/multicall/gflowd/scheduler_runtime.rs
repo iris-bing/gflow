@@ -68,6 +68,8 @@ pub struct SchedulerRuntime {
     #[cfg(test)]
     fake_gpu_processes: Option<HashMap<GpuUuid, Vec<u32>>>,
     #[cfg(test)]
+    fake_gpu_inventory: Option<Vec<(u32, GpuUuid, Vec<u32>)>>,
+    #[cfg(test)]
     fake_gpu_observation_failure: Option<gpu::GpuObservationFailure>,
 }
 
@@ -182,6 +184,8 @@ impl SchedulerRuntime {
             ignored_gpu_processes: HashSet::new(),
             #[cfg(test)]
             fake_gpu_processes: None,
+            #[cfg(test)]
+            fake_gpu_inventory: None,
             #[cfg(test)]
             fake_gpu_observation_failure: None,
         };

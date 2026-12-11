@@ -109,6 +109,71 @@ async fn incomplete_nvml_observation_never_schedules_from_stale_available_cache(
     }
 }
 
+#[test]
+fn complete_observation_missing_managed_uuid_invalidates_cached_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runtime = SchedulerRuntime::with_state_path(
+        Box::new(NoopExecutor),
+        dir.path().to_path_buf(),
+        None,
+        Default::default(),
+        Default::default(),
+        Default::default(),
+    )
+    .unwrap();
+    runtime.nvml = None;
+    runtime.scheduler.update_gpu_slots(HashMap::from([(
+        "managed-a".into(),
+        GPUSlot {
+            index: 0,
+            available: true,
+            total_memory_mb: None,
+            reason: None,
+        },
+    )]));
+    runtime.fake_gpu_processes = Some(HashMap::new());
+
+    runtime.refresh_gpu_slots();
+
+    assert_eq!(
+        runtime.scheduler.get_available_gpu_slots(),
+        Vec::<u32>::new()
+    );
+    assert_eq!(runtime.gpu_available(0), Some(false));
+}
+
+#[test]
+fn replaced_gpu_uuid_never_authorizes_old_managed_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runtime = SchedulerRuntime::with_state_path(
+        Box::new(NoopExecutor),
+        dir.path().to_path_buf(),
+        None,
+        Default::default(),
+        Default::default(),
+        Default::default(),
+    )
+    .unwrap();
+    runtime.nvml = None;
+    runtime.scheduler.update_gpu_slots(HashMap::from([(
+        "gpu-a".into(),
+        GPUSlot {
+            index: 0,
+            available: true,
+            total_memory_mb: None,
+            reason: None,
+        },
+    )]));
+    runtime.fake_gpu_inventory = Some(vec![(0, "gpu-b".into(), Vec::new())]);
+
+    runtime.refresh_gpu_slots();
+
+    assert_eq!(
+        runtime.scheduler.get_available_gpu_slots(),
+        Vec::<u32>::new()
+    );
+}
+
 #[tokio::test]
 async fn recovers_finished_running_job_from_executor_result() {
     let dir = tempfile::tempdir().unwrap();
