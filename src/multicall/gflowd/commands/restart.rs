@@ -10,6 +10,13 @@ pub async fn handle_restart(
     daemon_overrides: super::super::cli::DaemonOverrideArgs,
     verbosity: Verbosity,
 ) -> Result<()> {
+    if super::super::supervisor::supervisor_lock_held().unwrap_or(false) {
+        if let Some(pid) = super::lifecycle::direct_daemon_pid() {
+            super::super::supervisor::request_restart(pid)?;
+            println!("gflowd restart handoff requested from supervisor.");
+            return Ok(());
+        }
+    }
     // A systemd unit has no ExecReload contract in the generated service yet;
     // retain the documented stop/start semantics instead of pretending that a
     // service restart preserves runners.

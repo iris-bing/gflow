@@ -498,6 +498,48 @@ impl TestSandbox {
     }
 }
 
+fn start_supervisor(
+    sandbox: &TestSandbox,
+    max_restarts: u32,
+    restart_delay_secs: u64,
+) -> std::process::Child {
+    let mut command = Command::new(gflow_bin());
+    command
+        .current_dir(&sandbox.work_dir)
+        .env("HOME", &sandbox.root)
+        .env("PATH", path_env())
+        .env("XDG_CONFIG_HOME", &sandbox.config_home)
+        .env("XDG_DATA_HOME", &sandbox.data_home)
+        .env("XDG_RUNTIME_DIR", &sandbox.runtime_dir)
+        .env("GFLOW_DISABLE_DEV_AUTO", "1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .args([
+            "__multicall",
+            "gflowd",
+            "supervise",
+            "--max-restarts",
+            &max_restarts.to_string(),
+            "--restart-delay-secs",
+            &restart_delay_secs.to_string(),
+        ]);
+    command.spawn().expect("failed to spawn gflowd supervisor")
+}
+
+fn stop_supervisor(child: &mut std::process::Child) {
+    unsafe {
+        libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "supervisor did not stop");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 impl Drop for TestSandbox {
     fn drop(&mut self) {
         self.stop_daemon();
@@ -630,6 +672,23 @@ async fn wait_for_log_contains(path: &Path, needle: &str, timeout: Duration) {
 
     panic!(
         "timed out waiting for log {} to contain {:?}",
+        path.display(),
+        needle
+    );
+}
+
+async fn wait_for_file_contains(path: &Path, needle: &str, timeout: Duration) {
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        if let Ok(content) = std::fs::read_to_string(path) {
+            if content.contains(needle) {
+                return;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!(
+        "timed out waiting for file {} to contain {:?}",
         path.display(),
         needle
     );
@@ -1743,6 +1802,312 @@ async fn process_executor_recovers_after_two_bounded_daemon_sigkills() {
     assert_eq!(contents.lines().filter(|line| *line == "start").count(), 1);
     assert_eq!(contents.lines().filter(|line| *line == "finish").count(), 1);
     sandbox.stop_daemon();
+}
+
+/// R04: a bounded supervisor must restart an exact direct daemon child after a
+/// crash, allowing R03's runner adoption to preserve the Job ID and queue.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervisor_recovers_running_job_and_pending_queue_after_daemon_sigkill() {
+    let Some(sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    let mut supervisor = start_supervisor(&sandbox, 3, 1);
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+
+    let group_id = uuid::Uuid::new_v4();
+    let marker = sandbox.work_dir.join("r04-queue-marker.txt");
+    let first = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r04-supervisor")
+                .run_dir(&sandbox.work_dir)
+                .group_id_uuid(Some(group_id))
+                .max_concurrent(Some(1))
+                .command(format!(
+                    "echo start >> {} && sleep 4 && echo finish >> {}",
+                    marker.display(),
+                    marker.display()
+                ))
+                .build(),
+        )
+        .await
+        .unwrap();
+    let second = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r04-supervisor")
+                .run_dir(&sandbox.work_dir)
+                .group_id_uuid(Some(group_id))
+                .max_concurrent(Some(1))
+                .command(format!("echo second >> {}", marker.display()))
+                .build(),
+        )
+        .await
+        .unwrap();
+
+    wait_for_job_state(
+        &client,
+        first.id,
+        JobState::Running,
+        Duration::from_secs(15),
+    )
+    .await;
+    wait_for_job_state(
+        &client,
+        second.id,
+        JobState::Queued,
+        Duration::from_secs(15),
+    )
+    .await;
+    let old_pid = get_health(&sandbox.base_url()).await.unwrap().1["pid"]
+        .as_u64()
+        .unwrap() as u32;
+    unsafe {
+        libc::kill(old_pid as libc::pid_t, libc::SIGKILL);
+    }
+
+    wait_for_pid_change(&sandbox.base_url(), old_pid, Duration::from_secs(15)).await;
+    wait_for_job_state(
+        &client,
+        first.id,
+        JobState::Finished,
+        Duration::from_secs(20),
+    )
+    .await;
+    wait_for_job_state(
+        &client,
+        second.id,
+        JobState::Finished,
+        Duration::from_secs(20),
+    )
+    .await;
+
+    let contents = std::fs::read_to_string(&marker).unwrap();
+    assert_eq!(contents.lines().filter(|line| *line == "start").count(), 1);
+    assert_eq!(contents.lines().filter(|line| *line == "finish").count(), 1);
+    assert_eq!(contents.lines().filter(|line| *line == "second").count(), 1);
+    stop_supervisor(&mut supervisor);
+}
+
+/// R04: a second supervisor must fail at its own lock and must not affect the
+/// healthy daemon owned by the first supervisor.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervisor_rejects_duplicate_instance_without_touching_daemon() {
+    let Some(sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    let mut supervisor = start_supervisor(&sandbox, 3, 1);
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let duplicate = start_supervisor(&sandbox, 3, 1);
+    let output = duplicate.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("supervisor"));
+    let health =
+        wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(5)).await;
+    assert!(process_running(health["pid"].as_u64().unwrap() as u32));
+    stop_supervisor(&mut supervisor);
+}
+
+/// R04: explicit supervisor stop is terminal and must not be mistaken for a
+/// daemon crash that deserves an automatic restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervisor_explicit_stop_does_not_restart_daemon() {
+    let Some(sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    let mut supervisor = start_supervisor(&sandbox, 3, 1);
+    let health =
+        wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let daemon_pid = health["pid"].as_u64().unwrap() as u32;
+    let stop = sandbox.run_gflow(["gflowd", "stop"]);
+    stop.assert_success("gflowd stop under supervisor");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while supervisor.try_wait().unwrap().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "supervisor did not exit after gflowd stop"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    wait_for_health_unreachable(&sandbox.base_url(), Duration::from_secs(10)).await;
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(!process_running(daemon_pid));
+}
+
+/// R04: durable results produced while the daemon is unavailable are adopted
+/// without re-running the command, including a real non-zero exit code.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervisor_recovers_offline_success_and_failure_results() {
+    let Some(sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    let mut supervisor = start_supervisor(&sandbox, 3, 3);
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+
+    let success_marker = sandbox.work_dir.join("r04-offline-success.txt");
+    let success = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r04-offline")
+                .run_dir(&sandbox.work_dir)
+                .command(format!(
+                    "echo start >> {} && sleep 1 && echo finish >> {}",
+                    success_marker.display(),
+                    success_marker.display()
+                ))
+                .build(),
+        )
+        .await
+        .unwrap();
+    wait_for_job_state(
+        &client,
+        success.id,
+        JobState::Running,
+        Duration::from_secs(15),
+    )
+    .await;
+    let old_pid = get_health(&sandbox.base_url()).await.unwrap().1["pid"]
+        .as_u64()
+        .unwrap() as u32;
+    unsafe {
+        libc::kill(old_pid as libc::pid_t, libc::SIGKILL);
+    }
+    wait_for_pid_change(&sandbox.base_url(), old_pid, Duration::from_secs(20)).await;
+    wait_for_job_state(
+        &client,
+        success.id,
+        JobState::Finished,
+        Duration::from_secs(20),
+    )
+    .await;
+    let success_contents = std::fs::read_to_string(&success_marker).unwrap();
+    assert_eq!(
+        success_contents
+            .lines()
+            .filter(|line| *line == "start")
+            .count(),
+        1
+    );
+    assert_eq!(
+        success_contents
+            .lines()
+            .filter(|line| *line == "finish")
+            .count(),
+        1
+    );
+
+    let failure_marker = sandbox.work_dir.join("r04-offline-failure.txt");
+    let failure = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r04-offline")
+                .run_dir(&sandbox.work_dir)
+                .command(format!(
+                    "echo start >> {} && sleep 1 && exit 7",
+                    failure_marker.display()
+                ))
+                .build(),
+        )
+        .await
+        .unwrap();
+    wait_for_job_state(
+        &client,
+        failure.id,
+        JobState::Running,
+        Duration::from_secs(15),
+    )
+    .await;
+    let old_pid = get_health(&sandbox.base_url()).await.unwrap().1["pid"]
+        .as_u64()
+        .unwrap() as u32;
+    unsafe {
+        libc::kill(old_pid as libc::pid_t, libc::SIGKILL);
+    }
+    let failure_result_path = sandbox
+        .data_dir()
+        .join("runners")
+        .join(format!("{}.result.json", failure.id));
+    wait_for_file_contains(
+        &failure_result_path,
+        "\"exit_code\":7",
+        Duration::from_secs(20),
+    )
+    .await;
+    wait_for_pid_change(&sandbox.base_url(), old_pid, Duration::from_secs(20)).await;
+    let _failed = wait_for_job_state(
+        &client,
+        failure.id,
+        JobState::Failed,
+        Duration::from_secs(20),
+    )
+    .await;
+    assert_eq!(
+        std::fs::read_to_string(&failure_marker)
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    stop_supervisor(&mut supervisor);
+}
+
+/// R04: repeated child failures stop at the configured budget and leave a
+/// durable recovery-exhausted event instead of spinning indefinitely.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervisor_stops_after_bounded_crash_loop() {
+    let Some(sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    let listener = TcpListener::bind(("127.0.0.1", sandbox.port)).unwrap();
+    let supervisor = start_supervisor(&sandbox, 2, 0);
+    let output = supervisor.wait_with_output().unwrap();
+    drop(listener);
+    assert!(!output.status.success());
+    let evidence = sandbox.data_dir().join("logs/gflowd-recovery.jsonl");
+    let contents = std::fs::read_to_string(evidence).unwrap();
+    assert!(contents.contains("recovery_exhausted"));
+    assert_eq!(contents.matches("recovery_attempt").count(), 2);
+}
+
+/// R04/R02: the normal handoff is routed through the supervisor, which then
+/// starts one replacement and preserves the running Job exactly once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervisor_preserves_normal_restart_compatibility() {
+    let Some(sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    let mut supervisor = start_supervisor(&sandbox, 3, 1);
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let marker = sandbox.work_dir.join("r04-normal-restart.txt");
+    let job = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("r04-restart")
+                .run_dir(&sandbox.work_dir)
+                .command(format!(
+                    "echo start >> {} && sleep 3 && echo finish >> {}",
+                    marker.display(),
+                    marker.display()
+                ))
+                .build(),
+        )
+        .await
+        .unwrap();
+    wait_for_job_state(&client, job.id, JobState::Running, Duration::from_secs(15)).await;
+    let old_pid = get_health(&sandbox.base_url()).await.unwrap().1["pid"]
+        .as_u64()
+        .unwrap() as u32;
+    let restart = sandbox.run_gflow(["gflowd", "restart"]);
+    restart.assert_success("gflowd restart under supervisor");
+    wait_for_pid_change(&sandbox.base_url(), old_pid, Duration::from_secs(20)).await;
+    wait_for_job_state(&client, job.id, JobState::Finished, Duration::from_secs(20)).await;
+    let contents = std::fs::read_to_string(marker).unwrap();
+    assert_eq!(contents.lines().filter(|line| *line == "start").count(), 1);
+    assert_eq!(contents.lines().filter(|line| *line == "finish").count(), 1);
+    stop_supervisor(&mut supervisor);
 }
 
 /// A normal maintenance restart must preserve a live process-executor runner,

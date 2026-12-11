@@ -9,6 +9,7 @@ mod executor;
 mod scheduler_runtime;
 mod server;
 mod state_saver;
+mod supervisor;
 mod webhooks;
 
 pub async fn run(argv: Vec<OsString>) -> anyhow::Result<()> {

@@ -187,6 +187,16 @@ pub async fn handle_commands(
         Commands::Service { action } => {
             systemd::handle_service(config_path, verbosity, action).await?;
         }
+        Commands::Supervise(args) => {
+            super::supervisor::run(
+                config_path,
+                args.daemon_overrides,
+                verbosity,
+                args.max_restarts,
+                args.restart_delay_secs,
+            )
+            .await?;
+        }
         Commands::Completion { shell } => {
             crate::multicall::completion::handle_completion(
                 shell,
