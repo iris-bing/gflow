@@ -1954,6 +1954,37 @@ async fn supervisor_adopts_existing_daemon_after_host_restart() {
     }
 }
 
+/// A live daemon from a changed config must not be adopted by a replacement
+/// supervisor using the same runtime directory.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervisor_rejects_adoption_when_config_binding_changes() {
+    let Some(mut sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    sandbox.start_daemon();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+
+    std::fs::write(
+        sandbox.config_home.join("gflow/gflow.toml"),
+        format!(
+            "[daemon]\nhost = \"127.0.0.1\"\nport = {}\n\n[executor]\ntype = \"tmux\"\n",
+            sandbox.port
+        ),
+    )
+    .unwrap();
+
+    let supervisor = start_supervisor(&sandbox, 3, 1);
+    let output = supervisor.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("binding"));
+    assert_eq!(
+        wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(5)).await
+            ["status"],
+        "ok"
+    );
+    sandbox.stop_daemon();
+}
+
 /// R04: explicit supervisor stop is terminal and must not be mistaken for a
 /// daemon crash that deserves an automatic restart.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

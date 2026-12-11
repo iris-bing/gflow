@@ -191,6 +191,7 @@ fn spawn_or_adopt_daemon(
     config_path: &Option<PathBuf>,
     overrides: &DaemonOverrideArgs,
     verbosity: Verbosity,
+    expected_binding: &str,
 ) -> Result<ManagedDaemon> {
     if lifecycle::daemon_lock_held() {
         let Some(identity) = lifecycle::read_daemon_identity() else {
@@ -200,6 +201,11 @@ fn spawn_or_adopt_daemon(
             bail!(
                 "daemon lock identity for PID {} is not valid; refusing recovery",
                 identity.pid
+            );
+        }
+        if identity.instance_binding.as_deref() != Some(expected_binding) {
+            bail!(
+                "daemon lock identity binding does not match the supervisor configuration; refusing adoption"
             );
         }
         record(
@@ -260,8 +266,23 @@ async fn stop_managed_daemon(daemon: &mut ManagedDaemon) -> Result<()> {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
             if lifecycle::process_alive(identity.pid) {
+                if !lifecycle::process_identity_matches(identity) {
+                    bail!(
+                        "refusing to force-stop adopted daemon PID {}: identity changed",
+                        identity.pid
+                    );
+                }
                 unsafe {
-                    libc::kill(identity.pid as libc::pid_t, libc::SIGKILL);
+                    let rc = libc::kill(identity.pid as libc::pid_t, libc::SIGKILL);
+                    if rc != 0 {
+                        return Err(std::io::Error::last_os_error().into());
+                    }
+                }
+                if lifecycle::process_alive(identity.pid) {
+                    bail!(
+                        "adopted daemon PID {} remained alive after forced stop",
+                        identity.pid
+                    );
                 }
             }
             Ok(())
@@ -293,11 +314,17 @@ pub async fn run(
         bail!("another gflowd supervisor is already running");
     };
     clear_stop_request()?;
+    let expected_binding = lifecycle::instance_binding(
+        config_path.as_deref(),
+        overrides.gpus.as_deref(),
+        overrides.gpu_allocation_strategy.as_deref(),
+        overrides.gpu_poll_interval_secs,
+    )?;
 
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut restarts = 0;
-    let mut daemon = spawn_or_adopt_daemon(config_path, &overrides, verbosity)?;
+    let mut daemon = spawn_or_adopt_daemon(config_path, &overrides, verbosity, &expected_binding)?;
     if let ManagedDaemon::Child(child) = &daemon {
         record("daemon_started", None, Some(child.id()), 0, "initial");
     }

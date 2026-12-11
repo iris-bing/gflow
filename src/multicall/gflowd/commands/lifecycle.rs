@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// Identity of a directly-hosted daemon process, captured at startup and
 /// written into the lock file. Used to refuse PID-reuse mis-kills.
@@ -36,6 +37,66 @@ pub struct DaemonIdentity {
     /// Linux `/proc/<pid>/stat` start time; `None` on platforms without procfs.
     #[serde(default)]
     pub start_time: Option<u64>,
+    /// Hash of the effective startup binding. Missing bindings are not adoptable.
+    #[serde(default)]
+    pub instance_binding: Option<String>,
+}
+
+/// Build a non-secret binding for the daemon instance. The digest covers the
+/// effective config sources and startup overrides without storing their
+/// contents in the lock file.
+pub fn instance_binding(
+    config_path: Option<&Path>,
+    gpus: Option<&str>,
+    gpu_allocation_strategy: Option<&str>,
+    gpu_poll_interval_secs: Option<u64>,
+) -> Result<String> {
+    let mut hasher = Sha256::new();
+    for key in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR"] {
+        hasher.update(key.as_bytes());
+        hasher.update([0]);
+        hasher.update(
+            std::env::var_os(key)
+                .map(|value| value.to_string_lossy().into_owned())
+                .unwrap_or_default()
+                .as_bytes(),
+        );
+        hasher.update([0]);
+    }
+    let mut gflow_env: Vec<_> = std::env::vars_os()
+        .filter(|(key, _)| key.to_string_lossy().starts_with("GFLOW_"))
+        .map(|(key, value)| {
+            (
+                key.to_string_lossy().into_owned(),
+                value.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    gflow_env.sort_unstable();
+    for (key, value) in gflow_env {
+        hasher.update(key.as_bytes());
+        hasher.update([0]);
+        hasher.update(value.as_bytes());
+        hasher.update([0]);
+    }
+    let default_config = gflow::paths::get_config_dir()?.join("gflow.toml");
+    for path in [Some(default_config.as_path()), config_path]
+        .into_iter()
+        .flatten()
+    {
+        hasher.update(path.to_string_lossy().as_bytes());
+        hasher.update([0]);
+        if let Ok(contents) = std::fs::read(path) {
+            hasher.update(contents);
+        }
+        hasher.update([0]);
+    }
+    for value in [gpus, gpu_allocation_strategy] {
+        hasher.update(value.unwrap_or("<none>").as_bytes());
+        hasher.update([0]);
+    }
+    hasher.update(gpu_poll_interval_secs.unwrap_or(0).to_le_bytes());
+    Ok(format!("sha256:{:x}", hasher.finalize()))
 }
 
 /// Path of the flock lock file used to host the daemon without tmux.
@@ -265,6 +326,7 @@ mod tests {
             pid: u32::MAX - 1,
             pgid: -1,
             start_time: Some(0),
+            instance_binding: None,
         };
         write_identity_at(&mut file, &identity).unwrap();
         assert!(!process_identity_matches(&identity));
@@ -273,6 +335,7 @@ mod tests {
             pid: std::process::id(),
             pgid: unsafe { libc::getpgid(std::process::id() as libc::pid_t) },
             start_time: process_start_time(std::process::id()),
+            instance_binding: None,
         };
         assert!(process_identity_matches(&self_id));
     }
@@ -286,8 +349,18 @@ mod tests {
             pid: 7,
             pgid: 7,
             start_time: Some(42),
+            instance_binding: None,
         };
         write_identity_at(&mut file, &identity).unwrap();
         assert_eq!(read_identity_at(&path).unwrap(), identity);
+    }
+
+    #[test]
+    fn instance_binding_changes_with_startup_override() {
+        let first = instance_binding(None, Some("0"), Some("sequential"), Some(10)).unwrap();
+        let same = instance_binding(None, Some("0"), Some("sequential"), Some(10)).unwrap();
+        let different = instance_binding(None, Some("1"), Some("sequential"), Some(10)).unwrap();
+        assert_eq!(first, same);
+        assert_ne!(first, different);
     }
 }
