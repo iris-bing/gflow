@@ -86,6 +86,7 @@ pub fn stop() -> Result<()> {
 /// Build the `ExecStart` line for the unit, reusing the daemon start args
 /// (including `-c <config>`) and always pointing at the currently running
 /// `gflow` binary.
+#[cfg(test)]
 fn unit_exec_start(options: &DaemonStartOptions<'_>) -> Result<String> {
     let exe = crate::multicall::multicall_executable()
         .context("failed to resolve current gflow binary")?;
@@ -96,17 +97,65 @@ fn unit_exec_start(options: &DaemonStartOptions<'_>) -> Result<String> {
     Ok(parts.join(" "))
 }
 
-fn unit_file_content(exec_start: &str) -> String {
+fn supervisor_exec_start(options: &DaemonStartOptions<'_>) -> Result<String> {
+    let exe = crate::multicall::multicall_executable()
+        .context("failed to resolve current gflow binary")?;
+    let mut parts: Vec<String> = vec![shell_escape::escape(exe.to_string_lossy()).into_owned()];
+    let mut args = vec!["__multicall".to_string(), "gflowd".to_string()];
+    if let Some(config_path) = options.config_path {
+        args.push("-c".to_string());
+        args.push(config_path.to_string_lossy().into_owned());
+    }
+    if options.verbosity.is_present() {
+        if let Some(flag) = super::daemon_verbosity_flag(options.verbosity) {
+            args.push(flag.to_string());
+        }
+    } else {
+        args.push("-vvv".to_string());
+    }
+    args.push("supervise".to_string());
+    if let Some(gpus) = options.gpus {
+        args.push("--gpus".to_string());
+        args.push(gpus.to_string());
+    }
+    if let Some(strategy) = options.gpu_allocation_strategy {
+        args.push("--gpu-allocation-strategy".to_string());
+        args.push(strategy.to_string());
+    }
+    if let Some(interval) = options.gpu_poll_interval_secs {
+        args.push("--gpu-poll-interval-secs".to_string());
+        args.push(interval.to_string());
+    }
+    for arg in args {
+        parts.push(shell_escape::escape(arg.into()).into_owned());
+    }
+    Ok(parts.join(" "))
+}
+
+fn supervisor_exec_stop() -> Result<String> {
+    let exe = crate::multicall::multicall_executable()
+        .context("failed to resolve current gflow binary")?;
+    Ok(format!(
+        "{} __multicall gflowd stop",
+        shell_escape::escape(exe.to_string_lossy())
+    ))
+}
+
+fn unit_file_content(exec_start: &str, exec_stop: &str) -> String {
     format!(
         r#"[Unit]
 Description=GFlow daemon
 After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
 [Service]
 Type=simple
 ExecStart={exec_start}
+ExecStop={exec_stop}
 Restart=on-failure
 RestartSec=2
+TimeoutStopSec=30
 
 [Install]
 WantedBy=default.target
@@ -135,13 +184,14 @@ pub async fn handle_service(
             );
             super::validate_daemon_startup_config(config_path, &start_options)?;
 
-            let exec_start = unit_exec_start(&start_options)?;
+            let exec_start = supervisor_exec_start(&start_options)?;
+            let exec_stop = supervisor_exec_stop()?;
             let path = systemd_unit_path()?;
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("Failed to create {}", parent.display()))?;
             }
-            std::fs::write(&path, unit_file_content(&exec_start))
+            std::fs::write(&path, unit_file_content(&exec_start, &exec_stop))
                 .with_context(|| format!("Failed to write systemd unit {}", path.display()))?;
 
             systemctl(&["daemon-reload"])?;
@@ -175,13 +225,28 @@ mod tests {
 
     #[test]
     fn unit_file_content_embeds_exec_start() {
-        let content = unit_file_content("/path/to/gflow __multicall gflowd -vvv");
+        let content = unit_file_content(
+            "/path/to/gflow __multicall gflowd supervise -vvv",
+            "/path/to/gflow __multicall gflowd stop",
+        );
         assert!(content.contains("Description=GFlow daemon"));
         assert!(content.contains("Type=simple"));
-        assert!(content.contains("ExecStart=/path/to/gflow __multicall gflowd -vvv"));
+        assert!(content.contains("ExecStart=/path/to/gflow __multicall gflowd supervise -vvv"));
         assert!(content.contains("Restart=on-failure"));
         assert!(content.contains("RestartSec=2"));
         assert!(content.contains("WantedBy=default.target"));
+    }
+
+    #[test]
+    fn unit_file_hosts_supervisor_with_bounded_service_restart() {
+        let content = unit_file_content(
+            "/path/to/gflow __multicall gflowd supervise --restart-delay-secs 1",
+            "/path/to/gflow __multicall gflowd stop",
+        );
+        assert!(content.contains("ExecStart=/path/to/gflow __multicall gflowd supervise"));
+        assert!(content.contains("ExecStop=/path/to/gflow __multicall gflowd stop"));
+        assert!(content.contains("StartLimitIntervalSec=60"));
+        assert!(content.contains("StartLimitBurst=3"));
     }
 
     #[test]
@@ -212,5 +277,21 @@ mod tests {
         };
         let exec_start = super::unit_exec_start(&options).unwrap();
         assert!(exec_start.contains("__multicall gflowd -c /srv/gflow/custom.toml"));
+    }
+
+    #[test]
+    fn supervisor_exec_start_passes_service_overrides() {
+        let options = DaemonStartOptions {
+            config_path: None,
+            gpus: Some("0,2"),
+            gpu_allocation_strategy: Some("sequential"),
+            gpu_poll_interval_secs: Some(3),
+            verbosity: Verbosity::new(0, 0),
+        };
+        let exec_start = super::supervisor_exec_start(&options).unwrap();
+        assert!(exec_start.contains("gflowd -vvv supervise"));
+        assert!(exec_start.contains("--gpus 0,2"));
+        assert!(exec_start.contains("--gpu-allocation-strategy sequential"));
+        assert!(exec_start.contains("--gpu-poll-interval-secs 3"));
     }
 }
