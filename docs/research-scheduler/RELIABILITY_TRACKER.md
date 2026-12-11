@@ -121,3 +121,10 @@ rather than reaching Level 0, and logout/boot/GPU scopes remain untested.
 - F-003 cumulative documentation diff check is clean.
 - Evidence: `GFLOW_FINAL_RELEASE_BLOCKER_REMEDIATION_REPORT.md`.
 - The original NO-GO remains; GPU, autonomous research, Mojito, and production deployment are not authorized.
+
+### Final Safety Invariant Closure — 2026-12-11
+
+- F-001 residual stale-cache allocation path closed by exact managed UUID/index coverage (`ac4dc53`).
+- F-002 residual identity/lock ambiguity path closed by explicit `Result<bool>` propagation and probe-held unlink (`351cdad`).
+- Evidence: `GFLOW_FINAL_SAFETY_INVARIANT_CLOSURE_REPORT.md`.
+- Independent re-review and separately authorized GPU acceptance remain required; no release decision changes here.

@@ -65,3 +65,11 @@ Independent report: `GFLOW_FINAL_INDEPENDENT_DELTA_REVIEW.md`.
 
 Decision: **NO-GO — residual F-001/F-002 P0 paths require minimal fixes and a
 fresh independent review.**
+
+## Final Safety Invariant Closure — 2026-12-11
+
+F-001 and F-002 implementation closure evidence is recorded in
+`GFLOW_FINAL_SAFETY_INVARIANT_CLOSURE_REPORT.md`. The fixes are committed as
+`ac4dc53` and `351cdad`; the full serial CPU suite and static checks pass.
+This updates implementation readiness only. The original NO-GO is preserved
+pending independent re-review and separately authorized GPU acceptance.
