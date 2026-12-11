@@ -142,11 +142,8 @@ fn lock_held_at(path: &Path) -> Result<bool> {
 }
 
 fn lock_held_from_probe(probe: Result<Option<File>>) -> Result<bool> {
-    Ok(match probe? {
-        // We acquired it, so nobody was holding it. Drop to release.
-        Some(_) => false,
-        None => true,
-    })
+    // Acquiring the probe lock means nobody was holding it.
+    Ok(probe?.is_none())
 }
 
 /// Whether a directly-hosted daemon currently holds the daemon lock.

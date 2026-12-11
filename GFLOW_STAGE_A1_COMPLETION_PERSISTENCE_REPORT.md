@@ -1,7 +1,7 @@
 # gflow Stage A.1 — Completion Persistence and Crash Consistency
 
-Date: 2026-12-11  
-Branch: `fix/r01-job-lifecycle-reconciliation`  
+Date: 2026-12-11<br>
+Branch: `fix/r01-job-lifecycle-reconciliation`<br>
 Scope: CPU-only local daemon; no GPU, remote host, systemd, sudo, Mojito, or Job 11 work.
 
 ## Decision

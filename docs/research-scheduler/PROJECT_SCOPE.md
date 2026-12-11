@@ -25,4 +25,3 @@ execution, with minimal divergence from upstream.
 Upstream gflow is a single-node scheduler. External GPU occupancy is handled
 conservatively. Daemon restart/crash recovery remains a separate R02/R03/R04
 track and must not be inferred from R01 queue-progression results.
-

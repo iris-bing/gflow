@@ -10,4 +10,3 @@ this repository.
 
 Every accepted fix records the baseline commit, fix commit, regression tests,
 review result, acceptance decision, and rollback method.
-

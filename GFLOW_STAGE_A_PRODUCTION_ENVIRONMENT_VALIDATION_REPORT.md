@@ -1,8 +1,8 @@
 # GFlow Stage A — Production Environment Validation
 
-Date: 2026-12-10/11  
-Repository: `fix/r01-job-lifecycle-reconciliation`  
-Binary: gflow 0.4.19 workspace build  
+Date: 2026-12-10/11<br>
+Repository: `fix/r01-job-lifecycle-reconciliation`<br>
+Binary: gflow 0.4.19 workspace build<br>
 Scope: CPU-only local validation; no GPU, psu-ist, Mojito, sudo, linger, reboot, or formal service installation.
 
 ## Executive result

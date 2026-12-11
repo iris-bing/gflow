@@ -29,4 +29,3 @@ PyPI archive byte hash is a Git archive hash.
 Earlier real-GPU evidence is retained locally in the Mojito research workspace
 and is referenced only in generalized form. No private paths, hostnames, GPU
 UUIDs, tokens, credentials, or raw logs are copied into this public repository.
-

@@ -1,9 +1,9 @@
 # R01-Q Review Remediation and Final Acceptance
 
-Date: 2026-12-10  
-Repository: public fork `iris-bing/gflow`  
-Baseline: `v0.4.19-research.0` / `e3a5e2757e5d1f83a54203c1756d4aea2f5397a4`  
-Candidate branch: `fix/r01-job-lifecycle-reconciliation`  
+Date: 2026-12-10<br>
+Repository: public fork `iris-bing/gflow`<br>
+Baseline: `v0.4.19-research.0` / `e3a5e2757e5d1f83a54203c1756d4aea2f5397a4`<br>
+Candidate branch: `fix/r01-job-lifecycle-reconciliation`<br>
 PR: https://github.com/iris-bing/gflow/pull/1
 
 ## Review findings and disposition
@@ -53,9 +53,9 @@ logic used by GREEN was added with test-only NVML instrumentation. It submits
 Job A and queued Job B, fails Job A, then explicitly leaves the GPU slot's
 cached availability stale/busy before the completion scheduling pass.
 
-Test: `job_failing_between_gpu_polls_frees_gpu_for_next_pass`  
+Test: `job_failing_between_gpu_polls_frees_gpu_for_next_pass`<br>
 Expected baseline result: Job B remains Pending and the assertion for Job B
-starting fails.  
+starting fails.<br>
 Actual baseline result: **RED**, `left: None`, `right: Some(2)`.
 
 The test compiled and failed at the target assertion, not due to dependencies,
@@ -138,8 +138,8 @@ privacy. It must not be represented as an independent external approval.
 
 ## Final candidate
 
-Final candidate commit: `e5fbb307573d7abfe96c367688ccc3cdfd29ee5b`  
-PR base: `develop` at `e3a5e2757e5d1f83a54203c1756d4aea2f5397a4`  
+Final candidate commit: `e5fbb307573d7abfe96c367688ccc3cdfd29ee5b`<br>
+PR base: `develop` at `e3a5e2757e5d1f83a54203c1756d4aea2f5397a4`<br>
 PR state: open, draft, not merged.
 
 ## Final decision

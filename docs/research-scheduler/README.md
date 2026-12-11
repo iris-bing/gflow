@@ -14,4 +14,3 @@ research data remain outside this repository.
 
 Current status: the R01 branch contains an upstream-derived fix for queued-job
 lifecycle progression. `main` is not declared production-ready.
-

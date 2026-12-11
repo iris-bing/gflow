@@ -8,4 +8,3 @@
 
 Raw GPU logs, daemon state, POC directories, and private research reports stay
 in the local research workspace and are not part of this fork.
-

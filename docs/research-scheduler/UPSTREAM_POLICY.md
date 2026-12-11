@@ -9,4 +9,3 @@
 5. Do not force-push, rewrite upstream history, or submit upstream PRs
    automatically.
 6. Record conflicts and any adaptation in the R01 report.
-

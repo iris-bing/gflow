@@ -10,4 +10,3 @@
 - Never auto-resubmit a job whose result is unknown.
 - Never use a fork to modify Mojito, an old scheduler, NVIDIA drivers, CUDA,
   device permissions, or system services.
-
