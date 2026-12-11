@@ -47,3 +47,9 @@ stable release, formal deployment, or Mojito V5 integration.
 Stage A result: **CONDITIONAL ACCEPTANCE** for supervised CPU validation only.
 The Stage A report is the authoritative evidence record; it does not authorize
 Stage B, GPU testing, formal service installation, or Mojito integration.
+
+Stage A.1 result: **ACCEPTED within the verified direct/process CPU-only scope**.
+Completion evidence is now persisted before runner cleanup, with fail-closed
+retention when persistence fails. This is a bounded lifecycle correction, not a
+promotion to unattended research or a substitute for the remaining systemd,
+GPU, remote, logout, reboot, and Job 11 validation.

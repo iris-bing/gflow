@@ -39,3 +39,17 @@ Stage A subsequently fixed and tested the stop-during-recovery-delay race and
 confirmed real user-manager access outside the sandbox. It did not promote R05
 to autonomous use: service-hosted in-flight job recovery still failed safely
 rather than reaching Level 0, and logout/boot/GPU scopes remain untested.
+
+## Stage A.1 — Completion Persistence and Crash Consistency
+
+- Status: ACCEPTED within the verified direct/process CPU-only scope.
+- Root cause: terminal runner evidence was cleaned after the in-memory transition
+  but before the deferred durable state save; a replacement daemon could therefore
+  see `Running` with no evidence and fail closed as `Failed`.
+- Fix: persist terminal state synchronously before executor cleanup; retain evidence
+  when persistence fails.
+- Evidence: `GFLOW_STAGE_A1_COMPLETION_PERSISTENCE_REPORT.md`, offline success and
+  exit-7 recovery, queue recovery, and runner re-adoption E2E tests.
+- This does not change the Stage A conditional acceptance or establish unattended
+  research readiness. Job 11/systemd cgroup, GPU, remote, logout, and reboot scopes
+  remain separate.
