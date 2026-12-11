@@ -51,3 +51,9 @@ service persistence and operational deployment. R05's generated service must
 host the existing `gflowd supervise` command with bounded outer restart policy
 and explicit stop routing; a user-manager runtime denial is partial resolution,
 not persistence PASS.
+
+Stage A evidence refined this gate: external user-manager access is now
+verified, but the default service cgroup behavior and completed-before-recovery
+state reconciliation prevent a Level 0 or unattended-research claim. The
+required decision is **CONDITIONAL** for supervised CPU use only until those
+two recovery properties are resolved.

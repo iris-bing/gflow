@@ -74,7 +74,10 @@ pub fn request_stop(pid: Option<u32>) -> Result<()> {
         );
     }
     unsafe {
-        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        let rc = libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        if rc != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
     }
     Ok(())
 }
@@ -261,7 +264,40 @@ pub async fn run(
             restarts,
             "daemon exited unexpectedly",
         );
-        tokio::time::sleep(Duration::from_secs(restart_delay_secs)).await;
+        tokio::select! {
+            _ = term.recv() => {
+                record("explicit_stop", Some(old_pid), None, restarts, "supervisor signal during recovery delay");
+                clear_stop_request()?;
+                return Ok(());
+            }
+            _ = interrupt.recv() => {
+                record("explicit_stop", Some(old_pid), None, restarts, "supervisor interrupt during recovery delay");
+                clear_stop_request()?;
+                return Ok(());
+            }
+            _ = tokio::time::sleep(Duration::from_secs(restart_delay_secs)) => {}
+        }
+        if stop_requested()? {
+            record(
+                "explicit_stop",
+                Some(old_pid),
+                None,
+                restarts,
+                "operator request during recovery delay",
+            );
+            clear_stop_request()?;
+            return Ok(());
+        }
+        if lifecycle::daemon_lock_held() {
+            record(
+                "recovery_blocked",
+                Some(old_pid),
+                None,
+                restarts,
+                "daemon lock still held after recovery delay",
+            );
+            bail!("gflowd supervisor recovery lock remained held after delay; refusing recovery");
+        }
         child = spawn_daemon(config_path, &overrides, verbosity)?;
         record(
             "daemon_restarted",

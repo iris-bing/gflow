@@ -43,3 +43,7 @@ combinations.
 
 Only after final production acceptance may the team consider PR review/merge, a
 stable release, formal deployment, or Mojito V5 integration.
+
+Stage A result: **CONDITIONAL ACCEPTANCE** for supervised CPU validation only.
+The Stage A report is the authoritative evidence record; it does not authorize
+Stage B, GPU testing, formal service installation, or Mojito integration.

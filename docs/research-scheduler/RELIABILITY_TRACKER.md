@@ -34,3 +34,8 @@
 
 A passing R01-Q does not promote any recovery track or establish unattended
 research readiness.
+
+Stage A subsequently fixed and tested the stop-during-recovery-delay race and
+confirmed real user-manager access outside the sandbox. It did not promote R05
+to autonomous use: service-hosted in-flight job recovery still failed safely
+rather than reaching Level 0, and logout/boot/GPU scopes remain untested.

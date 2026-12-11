@@ -72,3 +72,12 @@ Stop the candidate through `gflowd stop`, remove only the candidate user unit if
 one was installed, and retain gflow state and log directories. Revert the R05
 commits to restore the previous service generator; do not delete job state or
 recovery evidence as a substitute for rollback.
+
+## Stage A validation update
+
+The host user manager is available through the approved external execution
+path, but not from the Codex sandbox. An isolated linked service was tested and
+removed. Service restart was healthy, while systemd's default cgroup cleanup
+terminated in-flight daemon children after supervisor failure. Treat service
+failure with a Running job as potentially destructive and require operator
+review; see `GFLOW_STAGE_A_PRODUCTION_ENVIRONMENT_VALIDATION_REPORT.md`.

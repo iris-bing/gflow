@@ -162,3 +162,14 @@ research-use or production-readiness claim.
 
 Rollback is the revert of the R05 implementation and documentation commits;
 existing R01–R04 commits and durable state/log directories remain intact.
+
+## 14. Stage A follow-up
+
+The later Stage A validation used the approved external execution path and
+confirmed that the host user manager is operational outside the Codex sandbox.
+It also tested an isolated linked user unit and found that systemd's default
+service cgroup cleanup terminates the daemon and runner when the supervisor is
+killed. Job recovery therefore remains conditional: service restart is safe,
+but transparent Level 0 recovery is not established. See
+`GFLOW_STAGE_A_PRODUCTION_ENVIRONMENT_VALIDATION_REPORT.md` for the complete
+timeline, Job IDs, source fix, and matrix.

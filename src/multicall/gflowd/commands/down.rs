@@ -3,7 +3,7 @@ use std::time::Duration;
 use tmux_interface::{KillSession, Tmux};
 
 pub async fn handle_down() -> Result<()> {
-    if super::super::supervisor::supervisor_lock_held().unwrap_or(false) {
+    if super::super::supervisor::supervisor_lock_held()? {
         let pid = super::lifecycle::direct_daemon_pid();
         super::super::supervisor::request_stop(pid)?;
         println!("gflowd stop requested from supervisor.");

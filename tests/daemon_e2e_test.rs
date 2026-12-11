@@ -1935,6 +1935,40 @@ async fn supervisor_explicit_stop_does_not_restart_daemon() {
     assert!(!process_running(daemon_pid));
 }
 
+/// A stop request arriving during the bounded recovery delay must prevent the
+/// replacement daemon from being spawned.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervisor_stop_during_recovery_delay_does_not_spawn_replacement() {
+    let Some(sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    let mut supervisor = start_supervisor(&sandbox, 3, 5);
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let old_pid = get_health(&sandbox.base_url()).await.unwrap().1["pid"]
+        .as_u64()
+        .unwrap() as u32;
+
+    unsafe {
+        libc::kill(old_pid as libc::pid_t, libc::SIGKILL);
+    }
+    wait_for_health_unreachable(&sandbox.base_url(), Duration::from_secs(10)).await;
+    std::fs::write(
+        sandbox.runtime_dir.join("gflow/gflowd-supervisor.stop"),
+        "test-stop\n",
+    )
+    .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while supervisor.try_wait().unwrap().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "supervisor did not honor stop request during recovery delay"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    wait_for_health_unreachable(&sandbox.base_url(), Duration::from_secs(5)).await;
+}
+
 /// R04: durable results produced while the daemon is unavailable are adopted
 /// without re-running the command, including a real non-zero exit code.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
