@@ -100,3 +100,15 @@ rather than reaching Level 0, and logout/boot/GPU scopes remain untested.
   remote identity details are intentionally kept out of public documentation).
 - This result does not establish autonomous research readiness or authorize
   Mojito integration.
+
+## Stage B.3 — Offline completion recovery
+
+- Status: **ACCEPTED — TEST DESIGN CORRECTED** within the local RTX 3060,
+  process-executor, supervised scope.
+- Historical remote Job 15 is classified as an invalid service-stop/cgroup
+  injection; its evidence remains preserved in the Stage B.2 report.
+- Correct daemon-only SIGKILL testing verified durable success and failure
+  reconciliation plus persisted queued-job progression without duplicate
+  execution or GPU leakage.
+- Evidence: `GFLOW_STAGE_B3_OFFLINE_COMPLETION_RECOVERY_REPORT.md`.
+- Remote, tmux, logout/boot, and unattended research claims remain open.

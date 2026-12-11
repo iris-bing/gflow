@@ -79,6 +79,16 @@ downtime completion result is not accepted as Level 0 unless durable completion
 is observed without terminating the payload. Native tmux, last logout, linger,
 boot, reboot, and unattended research remain unverified.
 
+## Stage B.3 — Offline completion recovery
+
+Stage B.3 is accepted within the local RTX 3060 process-executor scope when
+the failure injection kills only the daemon child, leaves the supervisor and
+payload alive, observes a durable terminal result during daemon downtime, and
+recovers the original Job ID and queue without resubmission or duplicate GPU
+allocation. A whole-service stop is not a daemon-crash test and must be
+classified separately. Remote, native tmux, logout/boot, and unattended
+research remain outside this gate.
+
 ## Final CPU Safety Gate
 
 The final CPU gate passes only when adopted-daemon stop re-checks identity

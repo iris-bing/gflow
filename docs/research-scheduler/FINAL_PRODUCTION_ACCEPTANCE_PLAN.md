@@ -74,3 +74,12 @@ SSH disconnect, daemon crash, supervisor crash, failure, cancellation, timeout,
 and cleanup passed. Full-daemon-downtime completion did not reach Level 0;
 native tmux, last logout, linger, boot, and reboot remain untested. Do not
 promote this result to autonomous research or Mojito integration.
+
+Stage B.3 result: **ACCEPTED — TEST DESIGN CORRECTED** for local RTX 3060,
+process executor, and supervised daemon-child crash recovery. Corrected tests
+observed durable CUDA success and exit-7 failure results while the daemon was
+offline, recovered the original Job IDs, and advanced a persisted queued job
+without duplicate execution or GPU leakage. Historical Job 15 remains a
+service-stop/cgroup teardown result and is not evidence against daemon-only
+offline completion recovery. Remote, tmux, logout/boot, and unattended claims
+remain unverified.
