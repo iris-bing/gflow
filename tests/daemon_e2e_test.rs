@@ -1909,6 +1909,51 @@ async fn supervisor_rejects_duplicate_instance_without_touching_daemon() {
     stop_supervisor(&mut supervisor);
 }
 
+/// A supervisor replacement must adopt a daemon that survived an outer
+/// service restart instead of attempting a duplicate daemon start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervisor_adopts_existing_daemon_after_host_restart() {
+    let Some(mut sandbox) = TestSandbox::new_direct("process") else {
+        return;
+    };
+    sandbox.start_daemon();
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    let daemon_pid = get_health(&sandbox.base_url()).await.unwrap().1["pid"]
+        .as_u64()
+        .unwrap() as u32;
+
+    let mut supervisor = start_supervisor(&sandbox, 3, 1);
+    wait_for_health_status(&sandbox.base_url(), StatusCode::OK, Duration::from_secs(15)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        supervisor.try_wait().unwrap().is_none(),
+        "replacement supervisor must stay alive while adopting the existing daemon"
+    );
+    assert_eq!(
+        get_health(&sandbox.base_url()).await.unwrap().1["pid"],
+        daemon_pid
+    );
+
+    let client = gflow::Client::build(&sandbox.client_config()).unwrap();
+    let job = client
+        .add_job(
+            JobBuilder::new()
+                .submitted_by("stage-a2-adopt")
+                .run_dir(&sandbox.work_dir)
+                .command("sleep 2")
+                .build(),
+        )
+        .await
+        .unwrap();
+    wait_for_job_state(&client, job.id, JobState::Finished, Duration::from_secs(15)).await;
+
+    stop_supervisor(&mut supervisor);
+    sandbox.daemon_started = false;
+    unsafe {
+        libc::kill(daemon_pid as libc::pid_t, libc::SIGTERM);
+    }
+}
+
 /// R04: explicit supervisor stop is terminal and must not be mistaken for a
 /// daemon crash that deserves an automatic restart.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

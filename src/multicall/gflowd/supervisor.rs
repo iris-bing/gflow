@@ -155,6 +155,69 @@ fn spawn_daemon(
         .context("failed to spawn supervised gflowd")
 }
 
+enum ManagedDaemon {
+    Child(Child),
+    Adopted(lifecycle::DaemonIdentity),
+}
+
+impl ManagedDaemon {
+    fn pid(&self) -> u32 {
+        match self {
+            Self::Child(child) => child.id(),
+            Self::Adopted(identity) => identity.pid,
+        }
+    }
+
+    fn try_wait(&mut self) -> Result<Option<()>> {
+        match self {
+            Self::Child(child) => Ok(child.try_wait()?.map(|_| ())),
+            Self::Adopted(identity) => {
+                if lifecycle::process_identity_matches(identity) {
+                    return Ok(None);
+                }
+                if lifecycle::daemon_lock_held() {
+                    bail!(
+                        "adopted daemon PID {} identity changed while daemon lock remains held",
+                        identity.pid
+                    );
+                }
+                Ok(Some(()))
+            }
+        }
+    }
+}
+
+fn spawn_or_adopt_daemon(
+    config_path: &Option<PathBuf>,
+    overrides: &DaemonOverrideArgs,
+    verbosity: Verbosity,
+) -> Result<ManagedDaemon> {
+    if lifecycle::daemon_lock_held() {
+        let Some(identity) = lifecycle::read_daemon_identity() else {
+            bail!("daemon lock is held but its identity is unavailable; refusing recovery");
+        };
+        if !lifecycle::process_identity_matches(&identity) {
+            bail!(
+                "daemon lock identity for PID {} is not valid; refusing recovery",
+                identity.pid
+            );
+        }
+        record(
+            "daemon_adopted",
+            None,
+            Some(identity.pid),
+            0,
+            "existing verified daemon survived supervisor replacement",
+        );
+        return Ok(ManagedDaemon::Adopted(identity));
+    }
+    Ok(ManagedDaemon::Child(spawn_daemon(
+        config_path,
+        overrides,
+        verbosity,
+    )?))
+}
+
 async fn stop_child(child: &mut Child) {
     unsafe {
         libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
@@ -170,6 +233,39 @@ async fn stop_child(child: &mut Child) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+async fn stop_managed_daemon(daemon: &mut ManagedDaemon) -> Result<()> {
+    match daemon {
+        ManagedDaemon::Child(child) => {
+            stop_child(child).await;
+            Ok(())
+        }
+        ManagedDaemon::Adopted(identity) => {
+            if !lifecycle::process_identity_matches(identity) {
+                bail!(
+                    "refusing to stop adopted daemon PID {}: identity no longer matches",
+                    identity.pid
+                );
+            }
+            unsafe {
+                let rc = libc::kill(identity.pid as libc::pid_t, libc::SIGTERM);
+                if rc != 0 {
+                    return Err(std::io::Error::last_os_error().into());
+                }
+            }
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            while lifecycle::process_alive(identity.pid) && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            if lifecycle::process_alive(identity.pid) {
+                unsafe {
+                    libc::kill(identity.pid as libc::pid_t, libc::SIGKILL);
+                }
+            }
+            Ok(())
+        }
     }
 }
 
@@ -201,30 +297,32 @@ pub async fn run(
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut restarts = 0;
-    let mut child = spawn_daemon(config_path, &overrides, verbosity)?;
-    record("daemon_started", None, Some(child.id()), 0, "initial");
+    let mut daemon = spawn_or_adopt_daemon(config_path, &overrides, verbosity)?;
+    if let ManagedDaemon::Child(child) = &daemon {
+        record("daemon_started", None, Some(child.id()), 0, "initial");
+    }
 
     loop {
         tokio::select! {
             _ = term.recv() => {
-                record("explicit_stop", Some(child.id()), None, restarts, "supervisor signal");
-                stop_child(&mut child).await;
+                record("explicit_stop", Some(daemon.pid()), None, restarts, "supervisor signal");
+                stop_managed_daemon(&mut daemon).await?;
                 clear_stop_request()?;
                 return Ok(());
             }
             _ = interrupt.recv() => {
-                record("explicit_stop", Some(child.id()), None, restarts, "supervisor interrupt");
-                stop_child(&mut child).await;
+                record("explicit_stop", Some(daemon.pid()), None, restarts, "supervisor interrupt");
+                stop_managed_daemon(&mut daemon).await?;
                 clear_stop_request()?;
                 return Ok(());
             }
             _ = tokio::time::sleep(Duration::from_millis(100)) => {}
         }
 
-        let Some(status) = child.try_wait()? else {
+        let Some(_status) = daemon.try_wait()? else {
             continue;
         };
-        let old_pid = child.id();
+        let old_pid = daemon.pid();
         if stop_requested()? {
             record(
                 "explicit_stop",
@@ -254,7 +352,7 @@ pub async fn run(
                 restarts,
                 "restart limit reached",
             );
-            bail!("gflowd supervisor restart limit reached after {:?}", status);
+            bail!("gflowd supervisor restart limit reached after daemon exit");
         }
         restarts += 1;
         record(
@@ -298,11 +396,11 @@ pub async fn run(
             );
             bail!("gflowd supervisor recovery lock remained held after delay; refusing recovery");
         }
-        child = spawn_daemon(config_path, &overrides, verbosity)?;
+        daemon = ManagedDaemon::Child(spawn_daemon(config_path, &overrides, verbosity)?);
         record(
             "daemon_restarted",
             Some(old_pid),
-            Some(child.id()),
+            Some(daemon.pid()),
             restarts,
             "replacement started",
         );

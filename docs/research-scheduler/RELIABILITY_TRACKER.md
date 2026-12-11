@@ -53,3 +53,16 @@ rather than reaching Level 0, and logout/boot/GPU scopes remain untested.
 - This does not change the Stage A conditional acceptance or establish unattended
   research readiness. Job 11/systemd cgroup, GPU, remote, logout, and reboot scopes
   remain separate.
+
+## Stage A.2 — Service cgroup Safety
+
+- Status: **ACCEPTED — Level 0 within the verified local CPU-only systemd
+  supervisor-crash scope**.
+- Root cause: the generated unit's default `KillMode=control-group` killed the
+  daemon, runner, and payload when only the supervisor failed.
+- Fix: generated units use `KillMode=process`; replacement supervisors verify
+  and adopt the exact locked daemon identity instead of spawning a duplicate.
+- Evidence: `GFLOW_STAGE_A2_CGROUP_SAFETY_REPORT.md`, isolated RED/GREEN
+  systemd run, Job 1/2 completion, and 31/31 serial daemon E2E tests.
+- GPU, remote, logout/linger, reboot, and unattended research remain
+  unverified and are not promoted by this result.

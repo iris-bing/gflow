@@ -57,3 +57,13 @@ verified, but the default service cgroup behavior and completed-before-recovery
 state reconciliation prevent a Level 0 or unattended-research claim. The
 required decision is **CONDITIONAL** for supervised CPU use only until those
 two recovery properties are resolved.
+
+## Stage A.2 — Service cgroup safety
+
+Stage A.2 is accepted at Level 0 only within the verified local CPU-only
+systemd supervisor-crash scope when the generated unit preserves the separately
+locked daemon and runners, a replacement supervisor adopts the verified daemon
+identity, original Job IDs complete once, explicit stop remains terminal, and
+the serial daemon regression suite is green. Unknown identity or lock state
+must fail closed. This does not establish systemd logout/boot persistence, GPU
+or remote recovery, or unattended research readiness.

@@ -53,3 +53,9 @@ Completion evidence is now persisted before runner cleanup, with fail-closed
 retention when persistence fails. This is a bounded lifecycle correction, not a
 promotion to unattended research or a substitute for the remaining systemd,
 GPU, remote, logout, reboot, and Job 11 validation.
+
+Stage A.2 result: **ACCEPTED — Level 0 within the verified local CPU-only
+systemd supervisor-crash scope**. The generated unit uses `KillMode=process`
+and the supervisor adopts a surviving daemon by verified identity. This does
+not authorize autonomous research, GPU/remote deployment, logout/linger,
+reboot validation, formal service installation, or Mojito integration.

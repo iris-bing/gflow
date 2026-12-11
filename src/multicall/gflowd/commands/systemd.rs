@@ -153,6 +153,11 @@ StartLimitBurst=3
 Type=simple
 ExecStart={exec_start}
 ExecStop={exec_stop}
+# The supervisor is the service's main process. Preserve the separately
+# locked daemon and its durable runners across an unexpected supervisor exit;
+# supervisor startup verifies and adopts the daemon identity before monitoring
+# it. Explicit stop still routes through ExecStop and kills owned work safely.
+KillMode=process
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=30
@@ -245,6 +250,7 @@ mod tests {
         );
         assert!(content.contains("ExecStart=/path/to/gflow __multicall gflowd supervise"));
         assert!(content.contains("ExecStop=/path/to/gflow __multicall gflowd stop"));
+        assert!(content.contains("KillMode=process"));
         assert!(content.contains("StartLimitIntervalSec=60"));
         assert!(content.contains("StartLimitBurst=3"));
     }

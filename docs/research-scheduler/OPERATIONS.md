@@ -24,9 +24,11 @@ gflowd status
 ```
 
 The generated unit runs `gflowd supervise`, not a second independent daemon. It
-uses bounded service restart limits and calls the existing explicit stop
-protocol from `ExecStop`. The unit was not installed in R05 because
-`systemctl --user` returned `Operation not permitted`.
+uses bounded service restart limits, `KillMode=process`, and calls the existing
+explicit stop protocol from `ExecStop`. On replacement, the supervisor adopts
+only a daemon whose lock, PID, process group, and start time all match. The
+unit was tested only as an isolated temporary user service; do not treat this
+as logout, reboot, GPU, or autonomous-research validation.
 
 The verified fallback remains a foreground `gflowd supervise` process started
 with a unique test configuration. tmux can detach that process from a terminal,
@@ -61,9 +63,10 @@ operator inspection; do not increase the limit blindly.
   was not changed and is not verified.
 - Host reboot/power-loss recovery was not performed. Running computation cannot
   resume without experiment checkpointing.
-- Systemd cgroup behavior for daemon children and durable runners was not
-  executed because the user manager denied access. Treat service-level stop or
-  restart as potentially destructive to running jobs.
+- Under the verified Stage A.2 unit, an unexpected supervisor failure preserves
+  the separately locked daemon and durable runners. An explicit service stop
+  remains terminating by design. If lock or process identity is ambiguous,
+  recovery fails closed and requires operator inspection.
 - Real GPU persistence is reserved for final production acceptance.
 
 ## Rollback
