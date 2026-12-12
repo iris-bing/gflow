@@ -22,8 +22,9 @@ Build Manifest records Bun 1.4.5, Rust 1.100.1 and Cargo 1.100.1:
 cd web
 bun install --frozen
 bun run build
-CARGO_TARGET_DIR=<temporary-target-dir> cargo build --locked --release
-CARGO_TARGET_DIR=<temporary-target-dir> cargo build --locked --release --bin gflow
+export CARGO_TARGET_DIR="/absolute/path/to/temporary-target-dir"
+cargo build --locked --release
+cargo build --locked --release --bin gflow
 ```
 
 The frontend commands must run before the Rust build so `web/dist/` is embedded
@@ -36,16 +37,17 @@ into a user-owned location:
 
 ```bash
 git checkout 1e4d262da3dd0b79f4a8bd97a71dff2a4d83ccb9
-install -Dm755 target/release/gflow "$HOME/.local/bin/gflow"
+install -Dm755 "$CARGO_TARGET_DIR/release/gflow" "$HOME/.local/bin/gflow"
 ```
 
-Run the verified `web` and `cargo` sequence above before the install command.
+Run the verified `web` and `cargo` sequence above in the same shell before the
+install command; `CARGO_TARGET_DIR` must retain the value used for the build.
 Use a user-owned install directory and an explicit gflow configuration. Do not
 overwrite another gflow installation. Verify the config's state, data, runtime,
 and log directories before starting. Do not install into a shared system
 directory without separate authorization.
 
-## Candidate start and checks
+## Administrator deployment and maintenance
 
 The built-in systemd helper manages the fixed unit name `gflowd.service`.
 When a user systemd manager is available:
@@ -76,17 +78,24 @@ that host's verified deployment configuration before any service operation; do
 not substitute `systemctl --user start|stop|restart gflowd.service` for the
 remote unit or infer a unit name from the binary.
 
-## Daily use
+## Daily use for Research Agents
 
-Use the normal CLI for submission, queue/status queries, and logs. Recovery
-evidence is stored as `gflowd-recovery.jsonl` under gflow's persistent data log
-directory. Never resubmit a job whose state is unknown; inspect durable results
-and recovery evidence first.
+An existing formal systemd service already owns the supervisor. A Research
+Agent must not start another supervisor or change service state without explicit
+operator authorization. The accepted remote deployment uses
+`gflowd-research.service`; the built-in helper's `gflowd.service` is a different
+unit name.
+
+Use the normal CLI for health checks, submission, queue/status queries, and
+logs. Recovery evidence is stored as `gflowd-recovery.jsonl` under gflow's
+persistent data log directory. Never resubmit a job whose state is unknown;
+inspect durable results and recovery evidence first.
 
 The verified process-executor workflow is:
 
 ```bash
-gflowd supervise --config "$GFLOW_CONFIG" --gpus 0 --restart-delay-secs 5
+gflowd status --config "$GFLOW_CONFIG"
+curl -fsS "$GFLOW_ENDPOINT/health"
 gbatch --config "$GFLOW_CONFIG" --gpus 1 --name <name> --conda-env <env> <command> <args...>
 gqueue --config "$GFLOW_CONFIG"
 gjob --config "$GFLOW_CONFIG" show <job_id>
