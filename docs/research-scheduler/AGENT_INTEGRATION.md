@@ -28,8 +28,9 @@ gcancel <job_id>
 `gbatch` returns the scheduler-local Job ID immediately. `gjob show` is the
 authoritative lifecycle query and includes terminal state, allocated GPU IDs,
 timing and execution metadata. `gjob log` returns captured output. The human
-facing `gjob show` output does not print a stable numeric exit-code field; use
-durable runner evidence or event/API data when it is available.
+facing `gjob show` output does not print a stable numeric exit-code field, and
+`gjob log` is output capture rather than a guaranteed exit-code report. Use
+durable runner evidence or event/API data when a numeric exit code is required.
 `gcancel` requests cancellation and must be followed by `gjob show` to confirm
 the terminal state and resource release. The Agent must not resubmit a job
 whose state is unknown.
@@ -39,7 +40,8 @@ The normal lifecycle is:
 1. Select one explicit host configuration.
 2. Submit with `gbatch`; persist the returned Job ID.
 3. Poll `gjob show` or `gqueue` until a terminal state.
-4. Read `gjob log` and record the exit status.
+4. Read `gjob log`, record the terminal state, and obtain a numeric exit code
+   only from durable runner or event/API evidence when available.
 5. On failure, inspect recovery evidence and durable state before retrying.
 
 ## MCP contract
