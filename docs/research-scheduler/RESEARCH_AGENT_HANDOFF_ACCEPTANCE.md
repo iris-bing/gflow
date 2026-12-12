@@ -81,6 +81,22 @@ host-specific.
 - `gjob show`, `gjob log` and the jobs API did not expose a reliable numeric
   exit-code field.
 
+## Historical Job 16 operational provenance
+
+The handoff evidence supports that the expected remote Scheduler instance was
+selected, healthy enough to accept the CPU-only job, and able to return its
+durable job, log and result evidence. It does **not** establish which
+supervisor-hosting mechanism owned that instance at the historical observation
+point: Supervisor hosting was **NOT VERIFIED**, and the root cause of the
+historical inactive service observation is **UNKNOWN**.
+
+A later read-only operational audit found the expected Research.2 service,
+Supervisor/Daemon relationship, endpoint ownership, checksum, configuration
+and allowlist consistent, with no current scheduler conflict. That current
+audit does not retroactively prove the historical hosting path. The final
+disposition is therefore **UNKNOWN — DOCUMENTED NON-BLOCKING LIMITATION**;
+no immediate maintenance is required for the accepted supervised scope.
+
 ## Known Limitations
 
 This acceptance covers one independent, supervised, CPU-only remote handoff.

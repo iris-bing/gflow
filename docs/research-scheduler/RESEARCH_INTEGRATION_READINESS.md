@@ -39,6 +39,18 @@ Running while its configured systemd unit reported inactive; no service
 mutation was attempted, and this observation remains a supervised operational
 limitation rather than a claim that systemd was active.
 
+### Final operational provenance disposition
+
+For historical Job 16, the expected Scheduler instance and CPU-only execution
+are supported by the handoff evidence, but historical Supervisor hosting was
+**NOT VERIFIED** and the root cause of the inactive service observation is
+**UNKNOWN**. The later read-only audit verified that the expected Research.2
+service, Supervisor/Daemon relationship, endpoint ownership, checksum,
+configuration and allowlist are currently consistent, with no current conflict.
+This does not retroactively establish the historical hosting path. The final
+finding is **UNKNOWN — DOCUMENTED NON-BLOCKING LIMITATION**; no immediate
+maintenance is required within the supported supervised scope.
+
 ## Interface comparison
 
 | Interface | Read-only | Mutations | Host selection | Verified boundary | Recommendation |
