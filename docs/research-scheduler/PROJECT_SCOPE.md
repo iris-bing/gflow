@@ -18,10 +18,11 @@ execution, with minimal divergence from upstream.
 - A cross-host central scheduler.
 - A second GPU resource manager.
 - Mojito changes or formal production deployment.
-- Unattended recovery claims before recovery is independently verified.
+- Unattended research claims without independent-agent handoff and separate
+  permission/resource acceptance.
 
 ## Known limits
 
 Upstream gflow is a single-node scheduler. External GPU occupancy is handled
-conservatively. Daemon restart/crash recovery remains a separate R02/R03/R04
-track and must not be inferred from R01 queue-progression results.
+conservatively. Local and remote deployments are separate schedulers; this fork
+does not provide cross-host placement or a global job identity.
