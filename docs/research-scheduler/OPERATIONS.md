@@ -1,8 +1,8 @@
-# gflow User-Level Operations
+# gflow Research.2 User-Level Operations
 
-This runbook covers the R05 candidate hosting mode. It is limited to user-owned
-services and the verified direct/process executor. It does not install a system
-service, enable linger, change GPU/CUDA settings, or start formal production.
+This runbook covers the published Research.2 user-owned services and verified
+Process executor. Local and remote schedulers are independent. It does not
+enable linger, change GPU/CUDA settings, or claim unattended research.
 
 ## Build and isolated install
 
@@ -14,11 +14,11 @@ Use a user-owned install directory and an explicit gflow configuration. Do not
 overwrite another gflow installation. Verify the config's state, data, runtime,
 and log directories before starting.
 
-For the accepted candidate, build from the frozen commit and install only into
-a user-owned location:
+For an isolated build, use the released source commit and install only into a
+user-owned location:
 
 ```bash
-git checkout 90e7e229daf58d8b63ae8e6f6057772fb1a1af57
+git checkout 1e4d262da3dd0b79f4a8bd97a71dff2a4d83ccb9
 cargo build --locked --release
 install -Dm755 target/release/gflow "$HOME/.local/bin/gflow"
 ```
@@ -103,7 +103,8 @@ operator inspection; do not increase the limit blindly.
 
 ## Persistence limitations
 
-- Terminal closure and SSH disconnect were not re-tested in R05.
+- SSH disconnect independence was verified for the accepted remote Research.2
+  deployment; terminal/logout independence remains untested.
 - Last-login persistence requires linger or equivalent user-manager policy; it
   was not changed and is not verified.
 - Host reboot/power-loss recovery was not performed. Running computation cannot
@@ -112,7 +113,9 @@ operator inspection; do not increase the limit blindly.
   the separately locked daemon and durable runners. An explicit service stop
   remains terminating by design. If lock or process identity is ambiguous,
   recovery fails closed and requires operator inspection.
-- Real GPU persistence is reserved for final production acceptance.
+- GPU execution and resource release were verified in bounded supervised
+  acceptance; unattended GPU persistence and host reboot recovery remain
+  untested.
 
 ## Final CPU safety boundary
 

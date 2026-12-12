@@ -12,5 +12,6 @@ This directory records scope, provenance, reliability work, and public-safe
 evidence. Private host details, credentials, GPU identifiers, raw logs, and
 research data remain outside this repository.
 
-Current status: the R01 branch contains an upstream-derived fix for queued-job
-lifecycle progression. `main` is not declared production-ready.
+Current status: Research.2 (`v0.4.19-research.2`) is published and accepted for
+supervised use. Local and PSU remote deployments are independently accepted;
+unattended research and Mojito integration remain outside this phase.
