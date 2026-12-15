@@ -105,3 +105,26 @@ Claude Code 2.1.346 (Pro subscription) found the Notebook, shared note, research
 | Remote GPU Workflow | NOT VERIFIED |
 
 **Partial acceptance.** ACC-E2 met both engineering predictions. The full local workflow remains unverified across Agent A exit. No conclusion on autonomous use, complete MCP integration or external scientific validity.
+
+## ACC-E3 preparation and authorization gate
+
+2026-12-15 UTC. This conversation still runs under ChatGPT Desktop. A separate Terminal CLI was present. Its execution privileges and actual exit have not been tested. No nested agent was started.
+
+Read-only SSH discovery verified Research.2 with process execution, a single permitted Blackwell device and an idle queue. The selected personal Python 3.11 environment imports PyTorch 2.14.1+cu130 with sm_120 support. CUDA compilation tools 13.0 are available. No installation was needed. A one-shot observer probe found no matching job.
+
+Frozen at 04:36:56 UTC. Synthetic script SHA-256 `1ee5e56d21ad8564b0a037e369556ac480cc514f72771c70f83eebf2dc3e80e7`. Private design SHA-256 `9723d64c97b5eff36533dece9eff103df4ac645f6145a1690dcc80f1a273efb0`. Seed 20261216, 2048-square inputs k/16 for k=1 through 16. The largest partial sum numerator is 524288 over denominator 256. Require finite float32 outputs with TF32 off and zero absolute and relative error against the permuted float64 reference. Test cyclic row and column shifts for 60 seconds of active comparisons or 65536 products, minimum 256. Recompute the last matrix independently. Local and remote CPU controls accepted the reference and rejected a +1/256 perturbation, wrong shape, NaN and infinity. Both produced reference range 527.83984375 to 630.53125.
+
+Require one authorized job, runner and payload linkage, matching device and compute PID during the synchronized interval, independently verified artifacts, successful terminal state and release. Record the Notebook row before submitter exit. A local pidfd observer must initiate a fresh query after detecting exit and see Queued or Running before completion. Detection bounds the exit time. Require subsequent independent Claude recovery without resubmission. No timestamps or results are available for these steps yet.
+
+| Scope | Preparation verdict |
+|---|---|
+| Local GPU Workflow | PASS within accepted ACC-E2 completed-job scope |
+| Independent Terminal Codex | BLOCKED in current Desktop session |
+| Remote GPU Scheduling | NOT VERIFIED |
+| Remote GPU Numerical Correctness | NOT VERIFIED |
+| Asynchronous Continuation | NOT VERIFIED |
+| Cross-Client Continuation | PASS for local completed job only, remote NOT VERIFIED |
+| Notebook Binding | PASS locally, remote NOT VERIFIED |
+| Resource Discovery | PASS |
+
+Both original validators passed with zero warnings after correcting the stale question entry. ACC-E1 remains NO-GO. No GPU job submitted in this phase. Proposed one remote job with a 300-second total cap requires explicit owner approval. No claim of unattended operation, complete MCP integration, reboot persistence or unified scheduling. Independent human review remains pending.
