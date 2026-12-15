@@ -24,3 +24,7 @@ GPU job was submitted.
 ## ACC-E2 follow-up
 
 [Exact synthetic test](acc_e2.py) uses bounded dyadic inputs and rejects any nonzero error. Job 9 passed 256 comparisons and all controls. The native Codex submitter wrote the recovery row during execution. Claude Code recovered the completed job without resubmission. Job completion preceded submitter exit, leaving live handoff unverified. See the [targeted review](GFLOW_RESEARCH_WORKFLOW_ACCEPTANCE.md#targeted-correction-2026-12-14-local-time).
+
+## ACC-E3 supervised remote follow-up
+
+[The frozen remote test](acc_e3.py) reached 65,536 exact products. Remote Job 17 used one GPU for 48.298 seconds. Host observations matched the payload in 26 samples. Desktop Codex verified the saved matrix independently. Fresh Claude Code recovered the completed job over SSH without resubmission. The revised supervised scope passed. The original live post-exit condition remains unverified. See the [acceptance report](GFLOW_RESEARCH_WORKFLOW_ACCEPTANCE.md).

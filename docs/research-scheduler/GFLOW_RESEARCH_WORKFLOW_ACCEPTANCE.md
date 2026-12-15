@@ -148,3 +148,51 @@ The design, payload and observer matched the frozen SHA-256 values. The prefligh
 | Cross-client continuation and Notebook binding | PASS locally for ACC-E2 only, remote NOT VERIFIED |
 
 The original normal and strict Notebook validators each reported zero warnings. The frozen experiment records remain unchanged. No conclusion about scheduler failure, remote execution success or asynchronous survival follows from an absent record. The combined acceptance remains open for the Technical Supervisor.
+
+## ACC-E3 supervised remote execution, 2026-12-15 UTC
+
+The owner authorized Desktop Codex as Agent A before execution and made client-exit survival optional for supervised acceptance. This supersedes the earlier blocked snapshot. The original Terminal and pidfd conditions of P2 remain unverified. The frozen numerical test and its limits did not change.
+
+### One remote submission
+
+The Research.2 service was active. Its allowlist contained only the selected GPU, idle with no compute process. The 16 existing records were terminal and none matched this experiment. The staged script matched the frozen SHA-256. Desktop Codex submitted one exclusive job with a 300-second limit, zero retries and no retry parent. The queue and daemon each recorded a single ACC-E3 job.
+
+| UTC | Event |
+|---|---|
+| 05:20:49.700 | Remote Job 17 created |
+| 05:20:49.787 | Running with one requested GPU, physical index 2 |
+| 05:20:51.975 | Synchronized computation began |
+| 05:21:01.101 | Notebook Runs row persisted during execution |
+| 05:21:34.408 | Synchronized computation ended |
+| 05:21:38.082 | Durable runner reported exit 0 without a signal |
+| 05:21:38.085 | Finished |
+| 05:22:19 | GPU idle, 0 MiB used, no compute process or residual runner |
+
+### Physical and numerical evidence
+
+The host observer used the frozen sampling function without the Terminal exit detector. All 26 complete samples inside the 42.433-second calculation interval matched the assigned device UUID and the payload PID. The payload parent matched the runner in the daemon log. Device memory ranged from 903 to 967 MiB and sampled utilization from 3% to 92%. The sole visible RTX PRO 6000 Blackwell appeared as cuda:0 to PyTorch 2.14.1+cu130. The host index was 2.
+
+The job reached the fixed cap of 65,536 products before the 60-second compute limit. Each comparison required finite 2048-square float32 output with TF32 disabled and zero absolute and relative errors against the float64 reference. Any failed check would have stopped the loop. All five control outcomes matched the design. Only the last product was retained. Independent CPU verification shifted the integer inputs by 2047 rows and 31 columns before float64 multiplication, divided by 256 and confirmed exact equality for all 4,194,304 stored entries.
+
+The retrieved log and artifacts matched the remote hashes. The JSON also matched the final log record. SHA-256 values follow.
+
+- Result JSON `f9f7b5837c6dad814fb765eed4599b753db33c5ccd05be3c831f71aedca3250d`
+- Final matrix (16,777,216 bytes) `06b1e2bda202444cac6b89a3be1170c85522ce76ba4dcc36b846505e37574053`
+
+Remote running time was 48.298 seconds of 300 authorized GPU-seconds. This is a synthetic engineering result only.
+
+### Cross-client review and verdict
+
+A new nonpersistent Claude Code session received the experiment name, recovery duties and read-only command syntax without the earlier dialogue, results or job number in the task prompt. SSH permissions were scoped to queue, inventory and the existing job's show/log operations. Claude used the Notebook row, queried the remote job and log at 05:22:20–21 UTC, verified the local copies against live output, reviewed the host observations and updated the record. It saw one matching submission. Claude relied on the retrieved daemon extract for exit and ancestry, and on the Desktop reviewer's independent CPU reconstruction. Three local inspection commands were denied. The Desktop reviewer verified the frozen diff and Toolkit checkout and ran both original validators. Both initially flagged the missing outcomes heading and passed with zero warnings after the outcomes table was added.
+
+| Capability | Final evidence |
+|---|---|
+| Local GPU workflow | PASS within ACC-E2 scope. ACC-E1 remains NO-GO |
+| Resource discovery and remote scheduling | PASS |
+| Desktop native submission | PASS |
+| Remote numerical correctness and physical execution | PASS |
+| Notebook binding and completed-job cross-client recovery | PASS |
+| Unique submission and resource release | PASS |
+| Independent Terminal and asynchronous survival after client exit | NOT VERIFIED |
+
+**GFLOW RESEARCH WORKFLOW — LOCAL & REMOTE GPU — PASS, SUPERVISED USE** under the revised scope. Original P1 supported. Original P2 partly supported and the original asynchronous hypothesis remains inconclusive. Desktop stayed active throughout the job. No claim of unattended research, complete MCP integration, power-loss persistence or unified multi-host scheduling. Independent human review remains pending.
