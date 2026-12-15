@@ -63,3 +63,45 @@ unattended research, or a scientific correctness claim.
 The experiment design and preregistered decision rule are retained in the local
 acceptance evidence. The public materials intentionally omit private host
 paths, GPU UUIDs, raw logs, credentials and private resource configuration.
+
+## Targeted correction, 2026-12-14 local time
+
+The preceding ACC-E1 decision stands. This addendum concerns one separately authorized attempt, ACC-E2-R1-A1.
+
+### Why Job 8 could pass allclose and fail P1
+
+The script multiplies a float32 arange matrix by its column-reversed copy. Inputs span 0 to 65535. CPU replay with exact float64 integer products gave outputs from 1423278080 to 551162314880. Near the upper end one float32 step is 65536. The recorded difference 360448 equals 5.5 such steps. CPU float32 alone differed from the exact reference by up to 329856 (maximum relative error 1.54e-6). Product rounding and summation order can matter at this scale.
+
+The script compared CPU to GPU using an elementwise bound of 0.0001 + 0.00001 times the absolute GPU value. At 5.51e11 that allows about 5.51 million. The observed true result bounds relative error against the GPU to approximately 1e-5. The exact historical maximum relative difference, location and TF32 setting are unrecoverable because matrices and precision flags were not saved. Current CPU diagnostic environment reported highest precision and TF32 disabled. Scale mismatch explains the incompatible verdicts. No specific GPU kernel fault is established. The script only tested allclose for its exit status, omitting the separately frozen P1 absolute bound. P2 also lacked a live process sample.
+
+### Frozen replacement test
+
+Private project revision `19bef8de390011740b4cb446cd28cf134e4aadb9` records the December 15 freeze at 04:08:16 UTC, committed at 04:08:38 UTC before submission. Design SHA-256 `e3353f6c352ca40fe34f6878149e8c57da8db632d16011d58b8c114a30e8d804`. Synthetic script SHA-256 `c4fd8adc79048e82599067b3f215403798e9e9236e6da6987c528cf35b1199ef`.
+
+With seed 20261215, two 1024-square matrices contain k/16 for k from 1 to 16. For 256 cyclic row shifts, every positive partial sum has denominator 256 and numerator at most 262144. Float32 represents these exactly. The frozen limits for both maximum absolute and relative error were zero against a CPU float64 reference. The CPU preflight accepted the correct matrix and rejected a single +1/256 error, truncated shape, NaN and infinity. Reference range was 255.7578125 to 324.85546875.
+
+### Observed execution and recovery
+
+Desktop Codex 0.177.4 reproduced the original log EROFS directly in its default sandbox. A project-local XDG data root exposed the next read-only lock boundary. Loopback was isolated too. The host CLI opened its daily log and reached the scheduler with ordinary per-command approval. A nested CLI is unnecessary to reproduce the failure. A fresh native Desktop agent used those approved tools, checked availability and submitted Job 9 exactly once. No operator fallback or global permission changes.
+
+Local Research.2 recorded one exclusive GPU 0, 300 s limit, Running at 04:09:30.885 UTC, Finished at 04:09:39.784, runner exit 0. The payload reported CUDA available, RTX 3060, cuda:0, PyTorch 2.10.0+cu126, CUDA 12.6, float32, TF32 off. The synchronized interval lasted 1.869 s. In 23 full host samples the compute PID matched the payload and device, and the payload parent matched the durable runner. Device memory ranged from 1261 to 1351 MiB. Sampled utilization remained 0%, so these readings cannot quantify compute load.
+
+All 256 finite products matched exactly. CPU recomputation independently confirmed all entries of the retained last matrix. Other products have per-product metrics only. Result SHA-256 `201b1a286252bb7f83383899f0c8b923a80fe5a3be32349502fb07b9fb8a0695`. The queue had one matching job, the GPU returned to idle and no compute process remained. Combined observed allocation time for Jobs 8 and 9 was about 16.91 of 900 seconds.
+
+The Notebook row was saved at 04:09:35.728 while Running. Agent A completed at 04:09:40.599, about 0.815 s after Finished. Survival across submitter exit remains unverified. No retry or additional job was authorized.
+
+### Independent continuation and decision
+
+Claude Code 2.1.346 (Pro subscription) found the Notebook, shared note, research skill files and guide in a read-only discovery session. The previous silent invocation remains unexplained. A separate fresh session received the experiment name and recovery duties without the job number, conversation or results. It recovered Job 9, queried live status, queue, job and log, checked both hashes and 23 host samples, and updated the experiment and status. Exit 0. Five ancillary shell requests were denied. The reviewer separately verified release, the final matrix, diff and both original Notebook validators (normal and strict, zero warnings). Later device memory returned to its pre-payload level. The frozen Toolkit and skills checkout remained clean.
+
+| Scope | Verdict |
+|---|---|
+| Local GPU Scheduling | PASS |
+| Native Agent Submission | PASS |
+| GPU Numerical Correctness | PASS for ACC-E2, FAIL for ACC-E1 acceptance |
+| Notebook Binding | PASS |
+| Asynchronous Continuation across Agent A exit | NOT VERIFIED |
+| Cross-Client Continuation | PASS for completed job recovery |
+| Remote GPU Workflow | NOT VERIFIED |
+
+**Partial acceptance.** ACC-E2 met both engineering predictions. The full local workflow remains unverified across Agent A exit. No conclusion on autonomous use, complete MCP integration or external scientific validity.

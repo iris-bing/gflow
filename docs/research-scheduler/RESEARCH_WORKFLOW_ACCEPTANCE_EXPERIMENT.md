@@ -20,3 +20,7 @@ The allclose result does not override the separately registered absolute-error
 bound. The acceptance result is therefore **NOT PASSED**. No external
 scientific conclusion is drawn. The job was not duplicated and no additional
 GPU job was submitted.
+
+## ACC-E2 follow-up
+
+[Exact synthetic test](acc_e2.py) uses bounded dyadic inputs and rejects any nonzero error. Job 9 passed 256 comparisons and all controls. The native Codex submitter wrote the recovery row during execution. Claude Code recovered the completed job without resubmission. Job completion preceded submitter exit, leaving live handoff unverified. See the [targeted review](GFLOW_RESEARCH_WORKFLOW_ACCEPTANCE.md#targeted-correction-2026-12-14-local-time).
