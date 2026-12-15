@@ -128,3 +128,23 @@ Require one authorized job, runner and payload linkage, matching device and comp
 | Resource Discovery | PASS |
 
 Both original validators passed with zero warnings after correcting the stale question entry. ACC-E1 remains NO-GO. No GPU job submitted in this phase. Proposed one remote job with a 300-second total cap requires explicit owner approval. No claim of unattended operation, complete MCP integration, reboot persistence or unified scheduling. Independent human review remains pending.
+
+## ACC-E3 recovery audit, 2026-12-15 04:50–04:51 UTC
+
+**BLOCKED pending independent review.** The owner approved one remote attempt after preparation. The subsequent recovery instruction prohibited new submissions. This audit made no submission, repeated no experiment and consumed zero GPU time.
+
+The configured Research.2 process scheduler was active. CLI history and two Jobs API snapshots showed 16 historical entries, all terminal. The latest was an unrelated CPU handoff. Neither experiment name nor script identifier appeared in the job records or four retained daemon logs. The Notebook Runs table was empty. No watcher record or ACC-E3 artifact directory was present in the project. These checks establish no recoverable attempt on this instance within the observed history. They cannot exclude records outside that scope.
+
+The design, payload and observer matched the frozen SHA-256 values. The preflight CPU controls remain valid for preparation only. There was no job-specific output to retrieve, no matrix to check and no payload PID to correlate with a GPU. Neither P1 nor P2 can be assessed. No ordered sequence of Notebook binding, submitter exit, post-exit live observation and completion could be reconstructed. This was a Codex audit. Fresh Claude recovery of a remote job remains unverified.
+
+| Scope | Decision |
+|---|---|
+| Resource discovery | PASS |
+| Local GPU workflow | PASS within the prior completed-job scope |
+| Independent Terminal submission | BLOCKED |
+| Remote job and artifact recovery | BLOCKED |
+| Remote GPU scheduling and numerical correctness | NOT VERIFIED |
+| Asynchronous continuation | NOT VERIFIED |
+| Cross-client continuation and Notebook binding | PASS locally for ACC-E2 only, remote NOT VERIFIED |
+
+The original normal and strict Notebook validators each reported zero warnings. The frozen experiment records remain unchanged. No conclusion about scheduler failure, remote execution success or asynchronous survival follows from an absent record. The combined acceptance remains open for the Technical Supervisor.
