@@ -196,3 +196,36 @@ A new nonpersistent Claude Code session received the experiment name, recovery d
 | Independent Terminal and asynchronous survival after client exit | NOT VERIFIED |
 
 **GFLOW RESEARCH WORKFLOW — LOCAL & REMOTE GPU — PASS, SUPERVISED USE** under the revised scope. Original P1 supported. Original P2 partly supported and the original asynchronous hypothesis remains inconclusive. Desktop stayed active throughout the job. No claim of unattended research, complete MCP integration, power-loss persistence or unified multi-host scheduling. Independent human review remains pending.
+
+## Independent Technical Supervisor Final Acceptance
+
+On 2026-12-15 the Independent Technical Supervisor approved technical closeout of the revised scope at `4c8dd9a72c6d610783c144d303c730b25830e3b2`.
+
+**GFLOW RESEARCH WORKFLOW — LOCAL & REMOTE GPU — PASS, SUPERVISED USE**
+
+Research projects may use GFlow on authorized resources under human supervision. The review covered the GitHub source, experiment reports, full commit diff and experimental design logic. The supervisor did not independently reproduce the hardware runs.
+
+### Accepted capabilities and evidence
+
+The accepted workflow covers agent resource discovery, native Desktop Codex submission, local and remote GFlow scheduling, physical GPU execution evidence, numerical correctness for the synthetic tests, Research Notebook binding, completed-job recovery across Codex and Claude Code, duplicate submission prevention and GPU release. Both original Notebook validator modes passed with zero warnings.
+
+| Experiment | Reviewed outcome |
+|---|---|
+| ACC-E1, local Job 8 | **NO-GO retained.** The maximum absolute error exceeded the registered bound and a contemporaneous host observation was missing. Later runs do not change that decision. |
+| ACC-E2, local RTX 3060, Job 9 | All 256 comparisons had zero absolute and relative error. 23 matching GPU samples. Claude Code recovered the completed job. |
+| ACC-E3, PSU RTX PRO 6000 Blackwell GPU 2, Job 17 | All 65,536 comparisons had zero absolute and relative error. 26 matching GPU samples. Allocation lasted 48.298 seconds. Claude Code recovered the completed remote job. One submission, no automatic retries, GPU released. |
+
+For ACC-E3, Claude Code queried the remote scheduler and reviewed the artifacts. It relied in part on evidence retrieved by Desktop Codex and on the Desktop reviewer's independent matrix recomputation. Claude did not independently perform every check.
+
+### Operational boundaries
+
+GFlow provides independent compute infrastructure. The local and remote schedulers remain separate. Claude Code and Codex discover authorized resources through Research Resources and use the GFlow CLI, connecting over SSH for remote work. The Research Notebook records experiments, host and scheduler identity, job IDs, evidence, results and scientific judgments.
+
+Mojito Research manages and visualizes research knowledge. GPU scheduling stays with GFlow. Orca is optional for agent session and worktree management. This workflow requires no direct Mojito–GFlow API integration, MCP, additional GPU dashboard or agent controller.
+
+### Limits retained at closeout
+
+- **NOT VERIFIED** — independent Terminal Codex submission and live continuation after Agent A exits. The original ACC-E3 P2 client-exit condition remains unverified. Completed-job recovery establishes no ordering across client exit.
+- **OUT OF SCOPE** — unattended research, complete MCP integration, reboot or power-loss persistence and unified multi-host scheduling.
+
+These limits do not block supervised use. The accepted production release remains `v0.4.19-research.2` at `1e4d262da3dd0b79f4a8bd97a71dff2a4d83ccb9`. No redeployment or scheduler restart is needed.
