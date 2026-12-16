@@ -40,3 +40,41 @@ alive. The harness then releases the worker. With explicit shutdown the
 worker exits before the engine parent and the output digest matches.
 This demonstrates a possible lifecycle gap. It does not diagnose the
 historical vLLM timeouts.
+
+## R06-B · Device-local query failures
+
+The two-device regression fixture injects a failed compute-process query
+for GPU 0 with a complete, matching device inventory. With the previous
+global error policy, the healthy GPU also became unavailable. The new
+assertion failed while 431 existing library tests passed. The candidate
+allows GPU 1 to progress, keeps GPU 0 blocked during the failed query
+and while its observed PID count falls from two to one, then admits one
+successor on the empty sample. Repeated empty samples cannot dispatch
+the running successor again.
+
+This narrows the historical F-001 global process-query rule. Missing
+inventory, lookup failure, missing or duplicate managed UUIDs, and index
+mismatches still block all new GPU placement. With verified identities,
+a process-query failure blocks new assignments to that device, including
+shared assignments. This policy change needs independent review before
+release. It does not prove ownership or the absence of surviving workers.
+
+## Local results and outstanding work
+
+Base `c404005`, handoff `8d3cb80`, adapter `47a3284`, GPU fix `9e20a59`.
+
+- Web production build passed with frozen dependencies.
+- Eight Python tests passed on Linux with a mock client and real child processes.
+- All 432 Rust library tests passed with `cargo test --locked --offline --lib`.
+- Formatting and whitespace checks passed. No model, physical GPU or
+  production scheduler was used for acceptance.
+
+Next, verify independent cancellation and escalation deadlines, durable
+cleanup across daemon recovery, ambiguous identity and shared-device
+attribution. A successful observation of an empty GPU alone cannot prove
+that a surviving worker will never reacquire it. A fresh authorized GPU
+smoke test, independent review and rollback rehearsal are still required.
+
+For local rollback omit the opt-in helper from the workload and revert
+the GPU fix in an isolated checkout to restore global query blocking.
+No deployed state was changed.

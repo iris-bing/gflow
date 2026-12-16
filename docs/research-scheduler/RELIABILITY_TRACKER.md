@@ -136,8 +136,10 @@ Opened 2026-12-16. Priority P0. Scope is the supervised process executor.
 
 | Item | Evidence so far | Required next evidence | Status |
 |---|---|---|---|
-| R06-A | Some jobs timed out long after the last output write. A local shutdown prototype exists outside GFlow. | Reproduce a hanging worker locally, demonstrate bounded exit, preserve failure codes and output hashes. | OPEN |
-| R06-B | A later terminal record and an empty process sample cannot establish release time. | Test delayed release, identity conflicts, shared devices, missing observations, restart and queue progression. Verify with a newly authorized GPU job. | OPEN |
+| R06-A | Some jobs timed out long after the last output write. An opt-in GFlow helper now has CPU-only subprocess coverage. | Verify hard deadlines, cancellation and actual vLLM exit evidence. | OPEN |
+| R06-B | Two-device simulation covers query errors and delayed release. | Test identity conflicts, shared devices and restart during cleanup. Verify with a newly authorized GPU job. | OPEN |
+
+See [local validation and limitations](R06_LOCAL_VALIDATION.md).
 
 No cause has been assigned to the driver, scheduler or engine. Record each
 baseline and candidate commit, test results, independent review, rollback
