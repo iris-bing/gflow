@@ -63,6 +63,8 @@ pub struct SchedulerRuntime {
     journal_writable: bool,
     journal_error: Option<String>,
     journal_applied: bool,
+    pub(crate) gpu_compute_processes:
+        HashMap<GpuUuid, std::collections::BTreeMap<u32, Option<u64>>>,
     ignored_gpu_processes: HashSet<IgnoredGpuProcess>,
     /// Test-only stand-in for NVML: compute PIDs per GPU UUID.
     #[cfg(test)]
@@ -181,6 +183,7 @@ impl SchedulerRuntime {
             journal_writable: false,
             journal_error: None,
             journal_applied: false,
+            gpu_compute_processes: HashMap::new(),
             ignored_gpu_processes: HashSet::new(),
             #[cfg(test)]
             fake_gpu_processes: None,
@@ -397,6 +400,18 @@ impl SchedulerRuntime {
     ) -> Result<(), String> {
         self.scheduler
             .validate_no_circular_dependency(new_job_id, dependency_ids)
+    }
+
+    pub fn set_cpu_budget(&mut self, budget: Option<std::num::NonZeroU32>) {
+        self.scheduler.set_cpu_budget(budget);
+    }
+
+    pub fn cpu_allocation(&self) -> (Option<u32>, u64) {
+        (self.scheduler.cpu_budget(), self.scheduler.reserved_cpus())
+    }
+
+    pub fn queue_order(&self) -> Vec<u32> {
+        self.scheduler.queue_order()
     }
 
     pub fn total_memory_mb(&self) -> u64 {

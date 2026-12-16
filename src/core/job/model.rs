@@ -97,6 +97,8 @@ pub struct JobRuntime {
     pub priority: u8,
 
     // Resource requirements (hot - checked during scheduling)
+    #[serde(default = "default_cpus")]
+    pub cpus: u32,
     pub gpus: u32,
     #[serde(default)]
     pub gpu_sharing_mode: GpuSharingMode,
@@ -133,6 +135,7 @@ impl Default for JobRuntime {
             id: 0,
             state: JobState::Queued,
             priority: 10,
+            cpus: default_cpus(),
             gpus: 0,
             gpu_sharing_mode: GpuSharingMode::Exclusive,
             gpu_memory_limit_mb: None,
@@ -185,6 +188,8 @@ pub struct Job {
     pub id: u32,
     pub script: Option<Box<PathBuf>>,
     pub command: Option<CompactString>,
+    #[serde(default = "default_cpus")]
+    pub cpus: u32,
     pub gpus: u32,
     pub conda_env: Option<CompactString>,
     pub run_dir: PathBuf,
@@ -249,6 +254,7 @@ pub struct Job {
 pub struct JobBuilder {
     script: Option<PathBuf>,
     command: Option<CompactString>,
+    cpus: Option<u32>,
     gpus: Option<u32>,
     conda_env: Option<CompactString>,
     run_dir: Option<PathBuf>,
@@ -326,6 +332,11 @@ impl JobBuilder {
 
     pub fn command(mut self, command: impl Into<String>) -> Self {
         self.command = Some(CompactString::from(command.into()));
+        self
+    }
+
+    pub fn cpus(mut self, cpus: u32) -> Self {
+        self.cpus = Some(cpus);
         self
     }
 
@@ -484,6 +495,7 @@ impl JobBuilder {
             id: 0,
             script: self.script.map(Box::new),
             command: self.command,
+            cpus: self.cpus.unwrap_or_else(default_cpus),
             gpus: self.gpus.unwrap_or(0),
             conda_env: self.conda_env,
             priority: self.priority.unwrap_or(10),
@@ -530,6 +542,7 @@ impl Default for Job {
             id: 0,
             script: None,
             command: None,
+            cpus: default_cpus(),
             gpus: 0,
             conda_env: None,
             run_dir: PathBuf::from("."),
@@ -577,6 +590,7 @@ impl Job {
             id: runtime.id,
             script: spec.script,
             command: spec.command,
+            cpus: runtime.cpus,
             gpus: runtime.gpus,
             conda_env: spec.conda_env,
             run_dir: spec.run_dir,
@@ -641,6 +655,7 @@ impl Job {
             id: self.id,
             state: self.state,
             priority: self.priority,
+            cpus: self.cpus,
             gpus: self.gpus,
             gpu_sharing_mode: self.gpu_sharing_mode,
             gpu_memory_limit_mb: self.gpu_memory_limit_mb,
@@ -781,4 +796,8 @@ impl Job {
         self.redone_from = redone_from;
         self
     }
+}
+
+fn default_cpus() -> u32 {
+    1
 }

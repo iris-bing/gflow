@@ -101,6 +101,7 @@ pub(super) struct TriageJobRequest {
 pub(super) struct SubmitJobRequest {
     pub command: Option<String>,
     pub script: Option<String>,
+    pub cpus: Option<std::num::NonZeroU32>,
     pub gpus: Option<u32>,
     pub conda_env: Option<String>,
     pub run_dir: Option<PathBuf>,

@@ -82,6 +82,7 @@ pub enum JobStateReason {
     CancelledByUser,
     DependencyFailed(u32),
     SystemError(CompactString),
+    WaitingForCpu,
 }
 
 impl fmt::Display for JobStateReason {
@@ -91,6 +92,7 @@ impl fmt::Display for JobStateReason {
             JobStateReason::WaitingForStartTime => write!(f, "BeginTime"),
             JobStateReason::WaitingForDependency => write!(f, "Dependency"),
             JobStateReason::WaitingForResources => write!(f, "Resources"),
+            JobStateReason::WaitingForCpu => write!(f, "CPU"),
             JobStateReason::WaitingForGpu => write!(f, "Resources"),
             JobStateReason::WaitingForMemory => write!(f, "Resources"),
             JobStateReason::WaitingForQuota => write!(f, "Quota"),

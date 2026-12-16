@@ -128,3 +128,18 @@ rather than reaching Level 0, and logout/boot/GPU scopes remain untested.
 - F-002 residual identity/lock ambiguity path closed by explicit `Result<bool>` propagation and probe-held unlink (`351cdad`).
 - Evidence: `GFLOW_FINAL_SAFETY_INVARIANT_CLOSURE_REPORT.md`.
 - Independent re-review and separately authorized GPU acceptance remain required; no release decision changes here.
+
+## R06 — Inference shutdown and GPU release
+
+Opened 2026-12-16. Priority P0. Scope is the supervised process executor.
+[Development handoff and acceptance matrix](R06_RUNTIME_HANDOFF.md).
+
+| Item | Evidence so far | Required next evidence | Status |
+|---|---|---|---|
+| R06-A | Some jobs timed out long after the last output write. A local shutdown prototype exists outside GFlow. | Reproduce a hanging worker locally, demonstrate bounded exit, preserve failure codes and output hashes. | OPEN |
+| R06-B | A later terminal record and an empty process sample cannot establish release time. | Test delayed release, identity conflicts, shared devices, missing observations, restart and queue progression. Verify with a newly authorized GPU job. | OPEN |
+
+No cause has been assigned to the driver, scheduler or engine. Record each
+baseline and candidate commit, test results, independent review, rollback
+check and owner decision here before changing either status. Existing R01–R05
+results and historical handoff acceptance retain their original scope.

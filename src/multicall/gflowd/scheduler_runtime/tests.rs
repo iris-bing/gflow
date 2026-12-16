@@ -633,6 +633,7 @@ async fn fail_job_creates_retry_attempt_and_retargets_queued_dependents() {
     let root = Job::builder()
         .command("echo root")
         .submitted_by("alice")
+        .cpus(3)
         .max_retries(2)
         .build();
     let (root_id, _run_name, _job) = runtime.submit_job(root).await.unwrap();
@@ -657,6 +658,7 @@ async fn fail_job_creates_retry_attempt_and_retargets_queued_dependents() {
     assert_eq!(failed_root.state, JobState::Failed);
 
     let retry_job = runtime.get_job(3).unwrap();
+    assert_eq!(retry_job.cpus, 3);
     assert_eq!(retry_job.redone_from, Some(root_id));
     assert_eq!(retry_job.max_retries, 2);
     assert_eq!(retry_job.state, JobState::Queued);
@@ -991,4 +993,68 @@ async fn prefers_newer_journal_snapshot_and_truncates_after_state_save() {
         loaded_scheduler.get_job(1).unwrap().state,
         JobState::Finished
     );
+}
+
+#[test]
+fn gpu_owner_snapshot_tracks_all_pids_and_clears_on_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runtime = SchedulerRuntime::with_state_path(
+        Box::new(NoopExecutor),
+        dir.path().to_path_buf(),
+        None,
+        Default::default(),
+        Default::default(),
+        Default::default(),
+    )
+    .unwrap();
+    runtime.scheduler.update_gpu_slots(HashMap::from([(
+        "test-gpu".into(),
+        GPUSlot {
+            index: 0,
+            available: true,
+            total_memory_mb: None,
+            reason: None,
+        },
+    )]));
+    runtime.ignored_gpu_processes.insert(IgnoredGpuProcess {
+        gpu_index: 0,
+        pid: 42,
+    });
+    runtime.fake_gpu_processes = Some(HashMap::from([("test-gpu".into(), vec![42, 7, 7])]));
+    runtime.refresh_gpu_slots();
+    assert_eq!(
+        runtime.gpu_compute_processes["test-gpu"]
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        [7, 42]
+    );
+    assert_eq!(runtime.gpu_available(0), Some(false));
+    runtime.fake_gpu_observation_failure = Some(GpuObservationFailure::ProcessQuery);
+    runtime.refresh_gpu_slots();
+    assert!(runtime.gpu_compute_processes.is_empty());
+}
+
+#[tokio::test]
+async fn cpu_invalid_requests_rejected_before_batch_submission() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runtime = SchedulerRuntime::with_state_path(
+        Box::new(NoopExecutor),
+        dir.path().to_path_buf(),
+        None,
+        Default::default(),
+        Default::default(),
+        Default::default(),
+    )
+    .unwrap();
+    runtime.set_cpu_budget(std::num::NonZeroU32::new(4));
+    assert!(runtime
+        .submit_job(Job::builder().cpus(0).build())
+        .await
+        .is_err());
+    assert!(runtime
+        .submit_jobs(vec![Job::builder().build(), Job::builder().cpus(5).build()])
+        .await
+        .is_err());
+    assert!(runtime.jobs().is_empty());
 }

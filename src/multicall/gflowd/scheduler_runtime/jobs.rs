@@ -114,6 +114,18 @@ impl SchedulerRuntime {
         user_pending_bias: &HashMap<CompactString, usize>,
         project_pending_bias: &HashMap<CompactString, usize>,
     ) -> Result<()> {
+        if job.cpus == 0 {
+            bail!("CPU request must be at least 1");
+        }
+        if let Some(cap) = self.scheduler.cpu_budget() {
+            if job.cpus > cap {
+                bail!(
+                    "Requested {} CPUs exceeds daemon CPU budget of {}",
+                    job.cpus,
+                    cap
+                );
+            }
+        }
         if let Some(reason) = self.scheduler.check_queue_quota(
             &job.submitted_by,
             job.project.as_deref(),

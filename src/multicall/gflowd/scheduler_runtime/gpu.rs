@@ -1,10 +1,12 @@
 use super::*;
 
-/// Compute PIDs NVML reports on one GPU, or why the query failed.
+use nvml_wrapper::enums::device::UsedGpuMemory;
+
+/// Compute PIDs with optional per-process VRAM in bytes, scoped to one GPU.
 struct GpuProcessObservation {
     index: u32,
     uuid: GpuUuid,
-    processes: Result<Vec<u32>, String>,
+    processes: Result<std::collections::BTreeMap<u32, Option<u64>>, String>,
 }
 
 struct GpuObservationSnapshot {
@@ -64,7 +66,7 @@ impl SchedulerRuntime {
                             .map(|slot| slot.index)
                             .unwrap_or_default(),
                         uuid: uuid.clone(),
-                        processes: Ok(pids.clone()),
+                        processes: Ok(pids.iter().map(|&pid| (pid, None)).collect()),
                     })
                     .collect(),
                 complete: true,
@@ -79,7 +81,7 @@ impl SchedulerRuntime {
                     .map(|(index, uuid, pids)| GpuProcessObservation {
                         index: *index,
                         uuid: uuid.clone(),
-                        processes: Ok(pids.clone()),
+                        processes: Ok(pids.iter().map(|&pid| (pid, None)).collect()),
                     })
                     .collect(),
                 complete: true,
@@ -110,7 +112,18 @@ impl SchedulerRuntime {
             };
             let processes = device
                 .running_compute_processes()
-                .map(|processes| processes.into_iter().map(|proc| proc.pid).collect())
+                .map(|processes| {
+                    processes
+                        .into_iter()
+                        .map(|proc| {
+                            let bytes = match proc.used_gpu_memory {
+                                UsedGpuMemory::Used(bytes) => Some(bytes),
+                                UsedGpuMemory::Unavailable => None,
+                            };
+                            (proc.pid, bytes)
+                        })
+                        .collect()
+                })
                 .map_err(|error| format!("{error:?}"));
             if processes.is_err() {
                 complete = false;
@@ -134,6 +147,7 @@ impl SchedulerRuntime {
     /// call this before every scheduling decision; otherwise a GPU freed since
     /// the last refresh still looks busy.
     pub(super) fn refresh_gpu_slots(&mut self) {
+        self.gpu_compute_processes.clear();
         let Some(snapshot) = self.observe_gpu_processes() else {
             return;
         };
@@ -207,9 +221,10 @@ impl SchedulerRuntime {
             let slot_index = slot.index;
 
             match processes {
-                Ok(mut unmanaged_pids) => {
-                    unmanaged_pids.sort_unstable();
-                    unmanaged_pids.dedup();
+                Ok(processes) => {
+                    let mut unmanaged_pids: Vec<_> = processes.keys().copied().collect();
+                    // Include managed and ignored processes in the read-only dashboard snapshot.
+                    self.gpu_compute_processes.insert(uuid, processes);
 
                     let ignored_pids: Vec<u32> = unmanaged_pids
                         .iter()

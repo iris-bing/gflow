@@ -71,6 +71,7 @@ pub async fn run(config: gflow::config::Config) -> anyhow::Result<()> {
         config.daemon.fair_share.clone(),
     )?;
     scheduler_runtime.set_state_saver(state_saver_handle.clone());
+    scheduler_runtime.set_cpu_budget(config.daemon.cpu_budget);
     scheduler_runtime.set_quota_baseline(config.quota.clone());
 
     // Keep an executor handle for graceful shutdown (terminates managed jobs).
@@ -175,6 +176,8 @@ pub async fn run(config: gflow::config::Config) -> anyhow::Result<()> {
         .route("/health", get(handlers::get_health))
         .route("/gpus", post(handlers::set_allowed_gpus))
         .route("/gpu-processes", get(handlers::list_ignored_gpu_processes))
+        .route("/resources", get(handlers::resources::read))
+        .route("/gpu-processes/usage", get(handlers::gpu_usage))
         .route("/gpu-processes/ignore", post(handlers::ignore_gpu_process))
         .route(
             "/gpu-processes/unignore",

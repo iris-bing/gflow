@@ -107,6 +107,7 @@ pub(crate) fn build_redo_job(original_job: &Job, options: &RedoJobOptions) -> Jo
         builder = builder.command(command.clone());
     }
 
+    builder = builder.cpus(original_job.cpus);
     builder = builder.gpus(options.gpus_override.unwrap_or(original_job.gpus));
     builder = builder.gpu_sharing_mode(original_job.gpu_sharing_mode);
     builder = builder.priority(options.priority_override.unwrap_or(original_job.priority));
@@ -234,6 +235,7 @@ pub async fn handle_redo(
 
     // Apply GPUs (override or original)
     let gpus = options.gpus_override.unwrap_or(original_job.gpus);
+    print_field!("CPUs", "{}", original_job.cpus);
     print_field!("GPUs", "{}", gpus);
     if original_job.gpu_sharing_mode == GpuSharingMode::Shared {
         print_field!("GPUSharing", "shared");
@@ -391,6 +393,7 @@ async fn redo_with_cascade(
         }
 
         // Use original job parameters (no overrides for cascade jobs)
+        builder = builder.cpus(cascade_job.cpus);
         builder = builder.gpus(cascade_job.gpus);
         builder = builder.gpu_sharing_mode(cascade_job.gpu_sharing_mode);
         builder = builder.gpu_memory_limit_mb(cascade_job.gpu_memory_limit_mb);
