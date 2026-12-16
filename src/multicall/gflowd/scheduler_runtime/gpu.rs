@@ -11,7 +11,7 @@ struct GpuProcessObservation {
 
 struct GpuObservationSnapshot {
     observations: Vec<GpuProcessObservation>,
-    complete: bool,
+    inventory_complete: bool,
 }
 
 #[cfg(test)]
@@ -34,21 +34,30 @@ impl SchedulerRuntime {
             return match failure {
                 GpuObservationFailure::DeviceCount => Some(GpuObservationSnapshot {
                     observations: Vec::new(),
-                    complete: false,
+                    inventory_complete: false,
                 }),
                 GpuObservationFailure::DeviceLookup | GpuObservationFailure::UuidLookup => {
                     Some(GpuObservationSnapshot {
                         observations: Vec::new(),
-                        complete: false,
+                        inventory_complete: false,
                     })
                 }
                 GpuObservationFailure::ProcessQuery => Some(GpuObservationSnapshot {
-                    observations: vec![GpuProcessObservation {
-                        index: 0,
-                        uuid: "test-gpu".into(),
-                        processes: Err("injected process query failure".into()),
-                    }],
-                    complete: false,
+                    observations: self
+                        .scheduler
+                        .gpu_slots
+                        .iter()
+                        .map(|(uuid, slot)| GpuProcessObservation {
+                            index: slot.index,
+                            uuid: uuid.clone(),
+                            processes: if slot.index == 0 {
+                                Err("injected process query failure".into())
+                            } else {
+                                Ok(Default::default())
+                            },
+                        })
+                        .collect(),
+                    inventory_complete: true,
                 }),
             };
         }
@@ -69,7 +78,7 @@ impl SchedulerRuntime {
                         processes: Ok(pids.iter().map(|&pid| (pid, None)).collect()),
                     })
                     .collect(),
-                complete: true,
+                inventory_complete: true,
             });
         }
 
@@ -84,7 +93,7 @@ impl SchedulerRuntime {
                         processes: Ok(pids.iter().map(|&pid| (pid, None)).collect()),
                     })
                     .collect(),
-                complete: true,
+                inventory_complete: true,
             });
         }
 
@@ -93,21 +102,21 @@ impl SchedulerRuntime {
             tracing::warn!("Failed to query NVML device count during GPU refresh");
             return Some(GpuObservationSnapshot {
                 observations: Vec::new(),
-                complete: false,
+                inventory_complete: false,
             });
         };
 
         let mut observations = Vec::new();
-        let mut complete = true;
+        let mut inventory_complete = true;
         for i in 0..device_count {
             let Ok(device) = nvml.device_by_index(i) else {
                 tracing::warn!(gpu_index = i, "Failed to query NVML device by index");
-                complete = false;
+                inventory_complete = false;
                 continue;
             };
             let Ok(uuid) = device.uuid() else {
                 tracing::warn!(gpu_index = i, "Failed to query NVML device UUID");
-                complete = false;
+                inventory_complete = false;
                 continue;
             };
             let processes = device
@@ -125,9 +134,6 @@ impl SchedulerRuntime {
                         .collect()
                 })
                 .map_err(|error| format!("{error:?}"));
-            if processes.is_err() {
-                complete = false;
-            }
             observations.push(GpuProcessObservation {
                 index: i,
                 uuid,
@@ -136,7 +142,7 @@ impl SchedulerRuntime {
         }
         Some(GpuObservationSnapshot {
             observations,
-            complete,
+            inventory_complete,
         })
     }
 
@@ -151,7 +157,9 @@ impl SchedulerRuntime {
         let Some(snapshot) = self.observe_gpu_processes() else {
             return;
         };
-        if !snapshot.complete {
+        // A missing identity invalidates the inventory. A failed process
+        // query is local to its verified UUID and is handled per slot below.
+        if !snapshot.inventory_complete {
             tracing::warn!("NVML GPU observation incomplete; blocking new GPU scheduling");
             for slot in self.scheduler.gpu_slots_mut().values_mut() {
                 slot.available = false;

@@ -1058,3 +1058,60 @@ async fn cpu_invalid_requests_rejected_before_batch_submission() {
         .is_err());
     assert!(runtime.jobs().is_empty());
 }
+
+#[tokio::test]
+async fn r06_device_query_failure_and_delayed_release() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runtime = SchedulerRuntime::with_state_path(
+        Box::new(NoopExecutor),
+        dir.path().to_path_buf(),
+        None,
+        Default::default(),
+        Default::default(),
+        Default::default(),
+    )
+    .unwrap();
+    runtime.nvml = None;
+    let slot = |index| GPUSlot {
+        index,
+        available: true,
+        total_memory_mb: None,
+        reason: None,
+    };
+    runtime.scheduler.update_gpu_slots(HashMap::from([
+        ("a".into(), slot(0)),
+        ("b".into(), slot(1)),
+    ]));
+    for _ in 0..2 {
+        runtime
+            .submit_job(Job::builder().gpus(1).submitted_by("tester").build())
+            .await
+            .unwrap();
+    }
+    runtime.fake_gpu_observation_failure = Some(GpuObservationFailure::ProcessQuery);
+    runtime.refresh_gpu_slots();
+    assert_eq!(runtime.gpu_available(0), Some(false));
+    assert_eq!(
+        runtime.gpu_available(1),
+        Some(true),
+        "healthy GPU must progress"
+    );
+    let first = runtime.scheduler.prepare_jobs_for_execution();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].gpu_ids.as_deref(), Some(&[1][..]));
+
+    runtime.fake_gpu_observation_failure = None;
+    for (remaining, expected) in [(vec![41, 42], 0), (vec![42], 0), (vec![], 1), (vec![], 0)] {
+        runtime.fake_gpu_processes = Some(HashMap::from([
+            ("a".into(), remaining),
+            ("b".into(), vec![73]),
+        ]));
+        runtime.refresh_gpu_slots();
+        let next = runtime.scheduler.prepare_jobs_for_execution();
+        assert_eq!(next.len(), expected);
+        if let Some(job) = next.first() {
+            assert_eq!(job.gpu_ids.as_deref(), Some(&[0][..]));
+            assert_ne!(job.id, first[0].id);
+        }
+    }
+}
