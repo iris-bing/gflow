@@ -52,6 +52,7 @@ fn tool_schemas_are_exposed_for_object_outputs() {
 #[test]
 fn submit_job_validation_rejects_shared_jobs_without_gpu_memory_limit() {
     let err = build_submit_job(SubmitJobRequest {
+        cpus: std::num::NonZeroU32::new(4),
         command: Some("echo hello".to_string()),
         script: None,
         gpus: Some(1),
@@ -89,6 +90,7 @@ fn submit_job_validation_rejects_shared_jobs_without_gpu_memory_limit() {
 fn preview_submit_jobs_expands_without_assigning_job_ids() {
     let output = preview_submit_jobs_output(
         vec![SubmitJobRequest {
+            cpus: std::num::NonZeroU32::new(4),
             command: Some("echo {lr}".to_string()),
             script: None,
             gpus: Some(1),
@@ -291,6 +293,7 @@ fn queue_pressure_summarizes_gpu_pressure_and_groups() {
 #[test]
 fn submit_job_maps_notifications_from_mcp_fields() {
     let job = build_submit_job(SubmitJobRequest {
+        cpus: std::num::NonZeroU32::new(4),
         command: Some("echo hello".to_string()),
         script: None,
         gpus: Some(0),
@@ -317,6 +320,7 @@ fn submit_job_maps_notifications_from_mcp_fields() {
         notify_on: Some(vec!["JOB_FAILED".to_string(), "job_timeout".to_string()]),
     })
     .expect("submit job should build");
+    assert_eq!(job.cpus, 4);
 
     assert_eq!(job.notifications.emails.len(), 1);
     assert_eq!(job.notifications.emails[0].as_str(), "alice@example.com");
@@ -661,6 +665,7 @@ fn list_jobs_summary_is_compact() {
 #[test]
 fn submit_jobs_expand_cli_style_param_combinations() {
     let expanded = expand_submit_job_requests(vec![SubmitJobRequest {
+        cpus: std::num::NonZeroU32::new(4),
         command: Some("python train.py --lr {lr} --batch-size {bs}".to_string()),
         script: None,
         gpus: Some(0),
@@ -732,6 +737,7 @@ fn submit_jobs_expand_cli_style_param_combinations() {
 #[test]
 fn submit_jobs_reject_duplicate_keys_between_parameters_and_param() {
     let err = expand_submit_job_requests(vec![SubmitJobRequest {
+        cpus: std::num::NonZeroU32::new(4),
         command: Some("echo {lr}".to_string()),
         script: None,
         gpus: None,

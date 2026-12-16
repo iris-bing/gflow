@@ -56,6 +56,7 @@ impl SchedulerRuntime {
             builder = builder.command(command.clone());
         }
 
+        builder = builder.cpus(original_job.cpus);
         builder = builder.gpus(original_job.gpus);
         builder = builder.gpu_sharing_mode(original_job.gpu_sharing_mode);
         builder = builder.priority(original_job.priority);

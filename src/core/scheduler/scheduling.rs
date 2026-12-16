@@ -1,6 +1,45 @@
 use super::*;
 
 impl Scheduler {
+    pub fn set_cpu_budget(&mut self, budget: Option<std::num::NonZeroU32>) {
+        self.cpu_budget = budget.map(|n| n.get());
+    }
+
+    pub fn cpu_budget(&self) -> Option<u32> {
+        self.cpu_budget
+    }
+
+    pub fn reserved_cpus(&self) -> u64 {
+        self.job_runtimes
+            .iter()
+            .filter(|rt| rt.state == JobState::Running)
+            .map(|rt| u64::from(rt.cpus.max(1)))
+            .sum()
+    }
+
+    pub fn queue_order(&self) -> Vec<u32> {
+        let factors = if self.fair_share_enabled {
+            self.fair_share_factors(current_unix_secs())
+        } else {
+            HashMap::new()
+        };
+        let mut ids = self
+            .job_ids_by_state(JobState::Queued)
+            .unwrap_or_default()
+            .to_vec();
+        ids.sort_by_cached_key(|&id| {
+            let blocked = self.scheduled_in_future(id)
+                || !self
+                    .dependency_runtime(id)
+                    .is_some_and(|d| d.deps_satisfied);
+            (
+                blocked,
+                std::cmp::Reverse(self.fair_share_sort_key(id, &factors)),
+            )
+        });
+        ids
+    }
+
     pub fn calculate_time_bonus(time_limit: &Option<Duration>) -> u32 {
         match time_limit {
             None => 100, // Jobs without time limits get lowest bonus
@@ -181,11 +220,24 @@ impl Scheduler {
         }
 
         // Allocate resources for runnable jobs
+        let mut cpu_remaining = self
+            .cpu_budget
+            .map(|cap| u64::from(cap).saturating_sub(self.reserved_cpus()));
         let mut available_memory = self.available_memory_mb;
         for job_id in runnable_jobs {
             let Some(idx) = job_id.checked_sub(1).map(|x| x as usize) else {
                 continue;
             };
+
+            let Some(rt) = self.job_runtimes.get(idx) else {
+                continue;
+            };
+            let cpus = u64::from(rt.cpus.max(1));
+            if cpu_remaining.is_some_and(|free| cpus > free) {
+                self.set_job_reason(job_id, Some(JobStateReason::WaitingForCpu));
+                self.enqueue_if_ready(job_id);
+                continue;
+            }
 
             // First, do immutable checks using only runtime (hot data)
             let (
@@ -350,6 +402,9 @@ impl Scheduler {
                 if transitioned {
                     // Collect job ID instead of cloning immediately
                     job_ids_to_execute.push(job_id);
+                    if let Some(free) = &mut cpu_remaining {
+                        *free -= cpus;
+                    }
 
                     // Update memory tracking after releasing the borrow
                     available_memory = available_memory.saturating_sub(required_memory);

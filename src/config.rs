@@ -37,6 +37,9 @@ pub struct DaemonConfig {
     pub host: String,
     #[serde(default = "default_port")]
     pub port: u16,
+    /// Logical CPU admission budget for this daemon. Unset disables CPU admission limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_budget: Option<std::num::NonZeroU32>,
     /// Limit which GPUs the scheduler can use (None = all GPUs)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -408,6 +411,7 @@ impl Default for DaemonConfig {
             port: default_port(),
             gpus: None,
             gpu_allocation_strategy: GpuAllocationStrategy::default(),
+            cpu_budget: None,
             gpu_poll_interval_secs: default_gpu_poll_interval_secs(),
             fair_share: FairShareConfig::default(),
         }

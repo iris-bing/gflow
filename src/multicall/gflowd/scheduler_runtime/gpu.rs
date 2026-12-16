@@ -1,15 +1,17 @@
 use super::*;
 
-/// Compute PIDs NVML reports on one GPU, or why the query failed.
+use nvml_wrapper::enums::device::UsedGpuMemory;
+
+/// Compute PIDs with optional per-process VRAM in bytes, scoped to one GPU.
 struct GpuProcessObservation {
     index: u32,
     uuid: GpuUuid,
-    processes: Result<Vec<u32>, String>,
+    processes: Result<std::collections::BTreeMap<u32, Option<u64>>, String>,
 }
 
 struct GpuObservationSnapshot {
     observations: Vec<GpuProcessObservation>,
-    complete: bool,
+    inventory_complete: bool,
 }
 
 #[cfg(test)]
@@ -32,21 +34,30 @@ impl SchedulerRuntime {
             return match failure {
                 GpuObservationFailure::DeviceCount => Some(GpuObservationSnapshot {
                     observations: Vec::new(),
-                    complete: false,
+                    inventory_complete: false,
                 }),
                 GpuObservationFailure::DeviceLookup | GpuObservationFailure::UuidLookup => {
                     Some(GpuObservationSnapshot {
                         observations: Vec::new(),
-                        complete: false,
+                        inventory_complete: false,
                     })
                 }
                 GpuObservationFailure::ProcessQuery => Some(GpuObservationSnapshot {
-                    observations: vec![GpuProcessObservation {
-                        index: 0,
-                        uuid: "test-gpu".into(),
-                        processes: Err("injected process query failure".into()),
-                    }],
-                    complete: false,
+                    observations: self
+                        .scheduler
+                        .gpu_slots
+                        .iter()
+                        .map(|(uuid, slot)| GpuProcessObservation {
+                            index: slot.index,
+                            uuid: uuid.clone(),
+                            processes: if slot.index == 0 {
+                                Err("injected process query failure".into())
+                            } else {
+                                Ok(Default::default())
+                            },
+                        })
+                        .collect(),
+                    inventory_complete: true,
                 }),
             };
         }
@@ -64,10 +75,10 @@ impl SchedulerRuntime {
                             .map(|slot| slot.index)
                             .unwrap_or_default(),
                         uuid: uuid.clone(),
-                        processes: Ok(pids.clone()),
+                        processes: Ok(pids.iter().map(|&pid| (pid, None)).collect()),
                     })
                     .collect(),
-                complete: true,
+                inventory_complete: true,
             });
         }
 
@@ -79,10 +90,10 @@ impl SchedulerRuntime {
                     .map(|(index, uuid, pids)| GpuProcessObservation {
                         index: *index,
                         uuid: uuid.clone(),
-                        processes: Ok(pids.clone()),
+                        processes: Ok(pids.iter().map(|&pid| (pid, None)).collect()),
                     })
                     .collect(),
-                complete: true,
+                inventory_complete: true,
             });
         }
 
@@ -91,30 +102,38 @@ impl SchedulerRuntime {
             tracing::warn!("Failed to query NVML device count during GPU refresh");
             return Some(GpuObservationSnapshot {
                 observations: Vec::new(),
-                complete: false,
+                inventory_complete: false,
             });
         };
 
         let mut observations = Vec::new();
-        let mut complete = true;
+        let mut inventory_complete = true;
         for i in 0..device_count {
             let Ok(device) = nvml.device_by_index(i) else {
                 tracing::warn!(gpu_index = i, "Failed to query NVML device by index");
-                complete = false;
+                inventory_complete = false;
                 continue;
             };
             let Ok(uuid) = device.uuid() else {
                 tracing::warn!(gpu_index = i, "Failed to query NVML device UUID");
-                complete = false;
+                inventory_complete = false;
                 continue;
             };
             let processes = device
                 .running_compute_processes()
-                .map(|processes| processes.into_iter().map(|proc| proc.pid).collect())
+                .map(|processes| {
+                    processes
+                        .into_iter()
+                        .map(|proc| {
+                            let bytes = match proc.used_gpu_memory {
+                                UsedGpuMemory::Used(bytes) => Some(bytes),
+                                UsedGpuMemory::Unavailable => None,
+                            };
+                            (proc.pid, bytes)
+                        })
+                        .collect()
+                })
                 .map_err(|error| format!("{error:?}"));
-            if processes.is_err() {
-                complete = false;
-            }
             observations.push(GpuProcessObservation {
                 index: i,
                 uuid,
@@ -123,7 +142,7 @@ impl SchedulerRuntime {
         }
         Some(GpuObservationSnapshot {
             observations,
-            complete,
+            inventory_complete,
         })
     }
 
@@ -134,10 +153,13 @@ impl SchedulerRuntime {
     /// call this before every scheduling decision; otherwise a GPU freed since
     /// the last refresh still looks busy.
     pub(super) fn refresh_gpu_slots(&mut self) {
+        self.gpu_compute_processes.clear();
         let Some(snapshot) = self.observe_gpu_processes() else {
             return;
         };
-        if !snapshot.complete {
+        // A missing identity invalidates the inventory. A failed process
+        // query is local to its verified UUID and is handled per slot below.
+        if !snapshot.inventory_complete {
             tracing::warn!("NVML GPU observation incomplete; blocking new GPU scheduling");
             for slot in self.scheduler.gpu_slots_mut().values_mut() {
                 slot.available = false;
@@ -207,9 +229,10 @@ impl SchedulerRuntime {
             let slot_index = slot.index;
 
             match processes {
-                Ok(mut unmanaged_pids) => {
-                    unmanaged_pids.sort_unstable();
-                    unmanaged_pids.dedup();
+                Ok(processes) => {
+                    let mut unmanaged_pids: Vec<_> = processes.keys().copied().collect();
+                    // Include managed and ignored processes in the read-only dashboard snapshot.
+                    self.gpu_compute_processes.insert(uuid, processes);
 
                     let ignored_pids: Vec<u32> = unmanaged_pids
                         .iter()

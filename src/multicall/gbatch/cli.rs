@@ -103,6 +103,10 @@ pub struct AddArgs {
     #[arg(short, long, value_hint = clap::ValueHint::Other)]
     pub conda_env: Option<String>,
 
+    /// Logical CPUs to reserve (default 1, no affinity enforcement)
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    pub cpus: Option<u32>,
+
     /// The GPU count to request
     #[arg(short, long, visible_alias = "gres", name = "NUMS")]
     pub gpus: Option<u32>,
@@ -219,6 +223,14 @@ pub struct AddArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_count_must_be_positive() {
+        assert!(GBatch::try_parse_from(["gbatch", "--cpus", "0", "cmd"]).is_err());
+        let parsed =
+            GBatch::try_parse_from(["gbatch", "--cpus", "8", "--gpus", "1", "cmd"]).unwrap();
+        assert_eq!(parsed.add_args.cpus, Some(8));
+    }
 
     #[test]
     fn parses_slurm_compatible_aliases() {

@@ -1,4 +1,5 @@
-import type { GpuInfo, IgnoredGpuProcess } from "@/api"
+import { useEffect, useState } from "react"
+import { fetchJson, type GpuInfo, type IgnoredGpuProcess } from "@/api"
 import {
   Card,
   CardContent,
@@ -42,6 +43,40 @@ function formatGpuReason(reason: string | null | undefined): string | null {
   return reason
 }
 
+type ProcessOwner = {
+  pid: number
+  username: string | null
+  memory_used_bytes: number | null
+}
+type Usage = {
+  owners: ProcessOwner[]
+  utilization_pct: number | null
+  memory_used_bytes: number | null
+  memory_total_bytes: number | null
+}
+type GpuUsage = Record<string, Usage>
+
+// A change of user need not trigger an availability event.
+function useGpuUsage() {
+  const [usage, setUsage] = useState<GpuUsage>({})
+  useEffect(() => {
+    let active = true
+    let timer: number
+    async function refresh() {
+      const snapshot = await fetchJson<GpuUsage>("/gpu-processes/usage").catch(() => ({}))
+      if (!active) return
+      setUsage(snapshot)
+      timer = window.setTimeout(refresh, 5000)
+    }
+    void refresh()
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [])
+  return usage
+}
+
 export function GpuView({
   gpus,
   allowed,
@@ -53,6 +88,7 @@ export function GpuView({
   strategy?: string
   ignoredProcesses: IgnoredGpuProcess[]
 }) {
+  const usage = useGpuUsage()
   const allowedSet = allowed?.length ? new Set(allowed) : null
   const availableCount = gpus.filter((gpu) => gpu.available).length
   const blockedCount = allowedSet
@@ -82,7 +118,7 @@ export function GpuView({
         </CardHeader>
         <CardContent>
           {gpus.length ? (
-            <GpuCardGrid gpus={gpus} allowed={allowed} />
+            <GpuCardGrid gpus={gpus} allowed={allowed} usage={usage} />
           ) : (
             <div className="rounded-lg border p-4 text-sm text-muted-foreground">
               No GPU slots reported
@@ -124,9 +160,11 @@ export function GpuView({
 }
 
 function GpuCardGrid({
+  usage,
   gpus,
   allowed,
 }: {
+  usage: GpuUsage
   gpus: GpuInfo[]
   allowed?: number[] | null
 }) {
@@ -134,11 +172,12 @@ function GpuCardGrid({
   const allowedSet = allowed?.length ? new Set(allowed) : null
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
       {orderedGpus.map((gpu) => (
         <GpuCard
           key={gpu.uuid}
           gpu={gpu}
+          usage={usage[gpu.uuid]}
           blocked={allowedSet ? !allowedSet.has(gpu.index) : false}
         />
       ))}
@@ -146,11 +185,63 @@ function GpuCardGrid({
   )
 }
 
-function GpuCard({ gpu, blocked }: { gpu: GpuInfo; blocked: boolean }) {
+function Meter({ label, value, percent, color }: {
+  label: string
+  value: string
+  percent: number | null
+  color: string
+}) {
+  return (
+    <div>
+      <div className="mb-1 flex flex-wrap justify-between gap-x-2 text-xs">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="font-medium tabular-nums text-foreground">{value}</span>
+      </div>
+      <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
+        {percent != null && (
+          <div className={cn("h-full rounded-full", color)} style={{ width: percent + "%" }} />
+        )}
+      </div>
+    </div>
+  )
+}
+
+function GpuMetrics({ usage }: { usage?: Usage }) {
+  const utilization = usage?.utilization_pct ?? null
+  const used = usage?.memory_used_bytes
+  const total = usage?.memory_total_bytes
+  const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1)
+  const memory = used != null && total != null && total > 0
+    ? { percent: used / total * 100, text: `${gib(used)} / ${gib(total)} GiB` }
+    : null
+
+  return (
+    <div className="my-3 space-y-2.5">
+      <Meter label="GPU utilization" color="bg-sky-500" percent={utilization}
+        value={utilization == null ? "N/A" : utilization + "%"} />
+      <Meter label="VRAM" color="bg-violet-500" percent={memory?.percent ?? null}
+        value={memory ? `${memory.text} · ${Math.round(memory.percent)}%` : "N/A"} />
+    </div>
+  )
+}
+
+function formatProcessMemory(bytes: number | null) {
+  if (bytes == null) return "N/A"
+  if (bytes < 2 ** 30) return Math.round(bytes / 2 ** 20) + " MiB"
+  return (bytes / 2 ** 30).toFixed(2) + " GiB"
+}
+
+function GpuCard({ gpu, blocked, usage }: {
+  gpu: GpuInfo
+  blocked: boolean
+  usage?: Usage
+}) {
+  const processes = usage?.owners ?? []
   const status: GpuStatus = blocked ? "Blocked" : gpu.available ? "Available" : "Busy"
   const reason = formatGpuReason(gpu.reason)
-  const detail =
-    reason ?? (status === "Available" ? "Idle" : status === "Busy" ? "In use" : "Outside allowed set")
+  const external = reason?.match(/^unmanaged\(pid=([\d,]+)\)$/)
+  const fallback = blocked ? "Outside allowed set" : gpu.available && !processes.length ? "Idle" : "In use"
+  const detail = external && processes.length ? "External" : reason ?? fallback
 
   return (
     <div className={cn("rounded-lg border p-3", statusTone[status])}>
@@ -161,9 +252,35 @@ function GpuCard({ gpu, blocked }: { gpu: GpuInfo; blocked: boolean }) {
         </span>
         <StatusBadge value={status} />
       </div>
-      <div className="mt-2 line-clamp-2 min-h-8 text-xs text-muted-foreground">
-        {detail}
+      <GpuMetrics usage={usage} />
+      <div className="flex flex-wrap justify-between gap-1 border-t pt-2 text-xs text-muted-foreground">
+        <span className="break-all">{detail}</span>
+        {processes.length > 0 && (
+          <span>{processes.length} {processes.length === 1 ? "process" : "processes"}</span>
+        )}
       </div>
+      {processes.length > 0 && (
+        <div className="my-1 max-h-44 overflow-auto">
+          <table className="w-full text-left text-xs tabular-nums" aria-label={`GPU ${gpu.index} compute processes`}>
+            <thead className="text-muted-foreground">
+              <tr>
+                <th className="py-1 font-medium">User</th>
+                <th className="px-2 font-medium">PID</th>
+                <th className="text-right font-medium">VRAM</th>
+              </tr>
+            </thead>
+            <tbody>
+              {processes.map(({ pid, username, memory_used_bytes }) => (
+                <tr key={pid} className="text-foreground">
+                  <td className="break-all py-1 font-mono font-semibold">{username ?? "Unknown user"}</td>
+                  <td className="px-2 font-mono">{pid}</td>
+                  <td className="whitespace-nowrap text-right">{formatProcessMemory(memory_used_bytes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div
         className="mt-1 truncate font-mono text-[11px] text-muted-foreground/70"
         title={gpu.uuid}

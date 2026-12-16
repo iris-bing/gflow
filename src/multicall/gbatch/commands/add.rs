@@ -536,7 +536,9 @@ async fn build_job(
         let temp_script = save_stdin_to_temp_file(content)?;
 
         builder = builder.script(temp_script);
-        builder = builder.gpus(args.gpus.or(script_args.gpus).unwrap_or(0));
+        builder = builder
+            .cpus(args.cpus.or(script_args.cpus).unwrap_or(1))
+            .gpus(args.gpus.or(script_args.gpus).unwrap_or(0));
         builder = builder.shared(args.shared || script_args.shared);
         builder = builder.priority(args.priority.or(script_args.priority).unwrap_or(10));
         builder = builder.project(resolve_project(args, Some(&script_args)));
@@ -592,7 +594,9 @@ async fn build_job(
             let script_args = parse_script_for_args(&script_path)?;
 
             builder = builder.script(script_path);
-            builder = builder.gpus(args.gpus.or(script_args.gpus).unwrap_or(0));
+            builder = builder
+                .cpus(args.cpus.or(script_args.cpus).unwrap_or(1))
+                .gpus(args.gpus.or(script_args.gpus).unwrap_or(0));
             builder = builder.shared(args.shared || script_args.shared);
             builder = builder.priority(args.priority.or(script_args.priority).unwrap_or(10));
             builder = builder.notifications(resolve_job_notifications(args, Some(&script_args))?);
@@ -649,7 +653,9 @@ async fn build_job(
                 .collect::<Vec<_>>()
                 .join(" ");
             builder = builder.command(command);
-            builder = builder.gpus(args.gpus.unwrap_or(0));
+            builder = builder
+                .cpus(args.cpus.unwrap_or(1))
+                .gpus(args.gpus.unwrap_or(0));
             builder = builder.shared(args.shared);
             builder = builder.priority(args.priority.unwrap_or(10));
 
@@ -762,7 +768,9 @@ async fn build_job_with_params(
         let temp_script = save_stdin_to_temp_file(content)?;
 
         builder = builder.script(temp_script);
-        builder = builder.gpus(args.gpus.or(script_args.gpus).unwrap_or(0));
+        builder = builder
+            .cpus(args.cpus.or(script_args.cpus).unwrap_or(1))
+            .gpus(args.gpus.or(script_args.gpus).unwrap_or(0));
         builder = builder.shared(args.shared || script_args.shared);
         builder = builder.priority(args.priority.or(script_args.priority).unwrap_or(10));
         builder = builder.project(resolve_project(args, Some(&script_args)));
@@ -818,7 +826,9 @@ async fn build_job_with_params(
             let script_args = parse_script_for_args(&script_path)?;
 
             builder = builder.script(script_path);
-            builder = builder.gpus(args.gpus.or(script_args.gpus).unwrap_or(0));
+            builder = builder
+                .cpus(args.cpus.or(script_args.cpus).unwrap_or(1))
+                .gpus(args.gpus.or(script_args.gpus).unwrap_or(0));
             builder = builder.shared(args.shared || script_args.shared);
             builder = builder.priority(args.priority.or(script_args.priority).unwrap_or(10));
             builder = builder.notifications(resolve_job_notifications(args, Some(&script_args))?);
@@ -875,7 +885,9 @@ async fn build_job_with_params(
                 .collect::<Vec<_>>()
                 .join(" ");
             builder = builder.command(command);
-            builder = builder.gpus(args.gpus.unwrap_or(0));
+            builder = builder
+                .cpus(args.cpus.unwrap_or(1))
+                .gpus(args.gpus.unwrap_or(0));
             builder = builder.shared(args.shared);
             builder = builder.priority(args.priority.unwrap_or(10));
 
@@ -917,6 +929,7 @@ fn parse_script_content_for_args(content: &str) -> Result<cli::AddArgs> {
             script_or_command: vec![],
             begin: None,
             conda_env: None,
+            cpus: None,
             gpus: None,
             shared: false,
             priority: None,
@@ -1060,6 +1073,7 @@ mod tests {
             script_or_command: vec!["python".to_string(), "train.py".to_string()],
             begin: None,
             conda_env: None,
+            cpus: None,
             gpus: None,
             shared: false,
             priority: None,

@@ -18,6 +18,7 @@ pub(super) fn build_submit_job(params: SubmitJobRequest) -> anyhow::Result<Job, 
     }
 
     let mut builder = JobBuilder::new()
+        .cpus(params.cpus.map_or(1, |n| n.get()))
         .gpus(params.gpus.unwrap_or(0))
         .run_dir(
             params

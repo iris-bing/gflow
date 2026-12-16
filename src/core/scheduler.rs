@@ -133,6 +133,8 @@ pub struct Scheduler {
     #[serde(skip)]
     pub(crate) gpu_slots: HashMap<GpuUuid, GPUSlot>,
     #[serde(skip)]
+    pub(crate) cpu_budget: Option<u32>,
+    #[serde(skip)]
     pub(crate) total_memory_mb: u64,
     #[serde(skip)]
     pub(crate) available_memory_mb: u64,
@@ -237,6 +239,56 @@ mod tests {
             .with_state_path(PathBuf::from("/tmp/test.json"))
             .with_total_memory_mb(16 * 1024)
             .build()
+    }
+
+    #[test]
+    fn cpu_budget_handles_backfill_and_releases_slots() {
+        let mut s = create_test_scheduler();
+        s.set_cpu_budget(std::num::NonZeroU32::new(4));
+        s.gpu_slots.insert(
+            "gpu".into(),
+            GPUSlot {
+                index: 0,
+                available: true,
+                total_memory_mb: None,
+                reason: None,
+            },
+        );
+        for (cpus, gpus, priority) in [(3, 1, 30), (2, 0, 20), (1, 0, 10)] {
+            s.submit_job(
+                JobBuilder::new()
+                    .cpus(cpus)
+                    .gpus(gpus)
+                    .priority(priority)
+                    .build(),
+            );
+        }
+        assert_eq!(s.queue_order(), vec![1, 2, 3]);
+        let launched = s.prepare_jobs_for_execution();
+        assert_eq!(
+            launched.iter().map(|j| j.id).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
+        assert_eq!(s.reserved_cpus(), 4);
+        assert_eq!(
+            s.get_job(2).unwrap().reason.as_deref(),
+            Some(&JobStateReason::WaitingForCpu)
+        );
+        assert!(s.prepare_jobs_for_execution().is_empty());
+        s.finish_job(1);
+        assert_eq!(s.prepare_jobs_for_execution()[0].id, 2);
+        assert_eq!(s.reserved_cpus(), 3);
+    }
+
+    #[test]
+    fn cpu_defaults_and_legacy_jobs() {
+        let mut s = create_test_scheduler();
+        let mut value = serde_json::to_value(JobRuntime::default()).unwrap();
+        value.as_object_mut().unwrap().remove("cpus");
+        assert_eq!(serde_json::from_value::<JobRuntime>(value).unwrap().cpus, 1);
+        assert_eq!(JobBuilder::new().build().cpus, 1);
+        s.submit_job(JobBuilder::new().cpus(999).build());
+        assert_eq!(s.prepare_jobs_for_execution()[0].cpus, 999);
     }
 
     #[test]

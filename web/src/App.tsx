@@ -4,6 +4,7 @@ import type { Job } from "@/api"
 import { useDashboard } from "@/hooks/useDashboard"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader"
+import { HostMetrics, QueueView, useResources } from "@/components/dashboard/Resources"
 import { Overview } from "@/components/dashboard/Overview"
 import { JobsView } from "@/components/dashboard/JobsView"
 import { GpuView } from "@/components/dashboard/GpuView"
@@ -14,6 +15,8 @@ import { ErrorState, LoadingState } from "@/components/dashboard/StatePanels"
 
 function App() {
   const dashboard = useDashboard()
+  const [refreshKey, setRefreshKey] = useState(0)
+  const resources = useResources(refreshKey)
   const [logJob, setLogJob] = useState<Job | null>(null)
 
   const gpus = dashboard.data?.info.gpus ?? []
@@ -28,7 +31,7 @@ function App() {
           lastUpdated={dashboard.lastUpdated}
           connection={dashboard.connection}
           refreshing={dashboard.refreshing}
-          onRefresh={() => void dashboard.refresh()}
+          onRefresh={() => { setRefreshKey(k => k + 1); void dashboard.refresh() }}
         />
 
         {dashboard.error ? <ErrorState message={dashboard.error} /> : null}
@@ -37,10 +40,12 @@ function App() {
           <LoadingState />
         ) : dashboard.data ? (
           <>
+            <HostMetrics data={resources} />
             <Overview data={dashboard.data} />
             <Tabs defaultValue="jobs" className="gap-4">
-              <TabsList className="grid w-full grid-cols-4 sm:w-fit">
+              <TabsList className="flex w-fit max-w-full overflow-x-auto justify-start">
                 <TabsTrigger value="jobs">Jobs</TabsTrigger>
+                <TabsTrigger value="queue">Queue ({resources?.queue.length ?? dashboard.data.stats.queued_jobs})</TabsTrigger>
                 <TabsTrigger value="gpus">GPUs</TabsTrigger>
                 <TabsTrigger value="reservations">Reservations</TabsTrigger>
                 <TabsTrigger value="stats">Stats</TabsTrigger>
@@ -55,6 +60,7 @@ function App() {
                   onViewLogs={setLogJob}
                 />
               </TabsContent>
+              <TabsContent value="queue"><QueueView data={resources} /></TabsContent>
               <TabsContent value="gpus">
                 <GpuView
                   gpus={gpus}

@@ -307,6 +307,7 @@ impl TestSandbox {
     fn client_config(&self) -> Config {
         Config {
             daemon: DaemonConfig {
+                cpu_budget: None,
                 host: "127.0.0.1".to_string(),
                 port: self.port,
                 gpus: None,

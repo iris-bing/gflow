@@ -65,6 +65,7 @@ fn print_job_details(job: &Job) {
 
     // Resources
     println!("\nResources:");
+    print_field!("CPUs", "{}", job.cpus);
     print_field!("GPUs", "{}", job.gpus);
     print_field!(
         "GPUSharing",
